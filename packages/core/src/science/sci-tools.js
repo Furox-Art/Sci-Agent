@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readSafeText } from '../tools/fs-tools.js';
 import { parseCsv, parseNumericCell } from './csv-parser.js';
 import { describeNumbers } from './numeric-stats.js';
@@ -22,6 +22,7 @@ export const python_eval = {
   needsApproval: true,
   async execute({ code, timeoutMs = 120_000 }, { workspaceRoot, cfg, signal }) {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,kind:'python',code,timeoutMs,signal});
+    if(signal?.aborted)return 'exit code: ?\n(aborted)\n(no output)';
     const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
     const exe = resolvePython();
     if (!exe) return 'Error: Python not found. Install it or provide the path via SCI_AGENT_PYTHON.';
@@ -29,14 +30,32 @@ export const python_eval = {
       // -I: isolated mode; -X utf8: force UTF-8 standard streams on Windows.
       // Timeout is handled here (not via spawn's `timeout` option): when a spawn fails
       // (ENOENT/EACCES) the stdio pipes would otherwise keep the event loop alive.
-      const child = spawn(exe, ['-I', '-X', 'utf8', '-c', code], { cwd: workspaceRoot, windowsHide: true });
+      // stdin is closed: the tool is non-interactive, and an open pipe makes
+      // scripts reading stdin block until the timeout.
+      const child = spawn(exe, ['-I', '-X', 'utf8', '-c', code], { cwd: workspaceRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
       let out = '';
       let done = false;
       let timedOut = false;
+      // Killing only the interpreter leaves descendant processes running, and
+      // their open stdio pipes keep this promise pending until they exit.
+      const killTree = () => {
+        try {
+          if (process.platform === 'win32') {
+            if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+          } else {
+            try {
+              process.kill(-child.pid, 'SIGKILL');
+            } catch {
+              child.kill('SIGKILL');
+            }
+          }
+        } catch {}
+      };
       const finish = (text) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         try {
           child.stdin?.destroy();
           child.stdout?.destroy();
@@ -46,10 +65,13 @@ export const python_eval = {
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        try {
-          child.kill();
-        } catch {}
+        killTree();
       }, timeout);
+      const onAbort = () => {
+        killTree();
+        finish(`exit code: ?\n(aborted)\n${out || '(no output)'}`);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       const grab = (d) => {
         if (out.length < 50_000) out += d.toString('utf8');
       };

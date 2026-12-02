@@ -41,6 +41,20 @@ test('run_command returns output', async () => {
   assert.match(out.output, /hello/);
 });
 
+test('run_command closes stdin so commands waiting for EOF do not hang', async () => {
+  const r = reg();
+  const t0 = Date.now();
+  const out = await r.invoke('run_command', {
+    command: `node -e "process.stdin.resume();process.stdin.on('end',()=>console.log('eof'))"`,
+    timeoutMs: 500,
+  });
+  const elapsed = Date.now() - t0;
+  assert.ok(out.ok, out.output);
+  assert.match(out.output, /eof/);
+  assert.doesNotMatch(out.output, /timeout/);
+  assert.ok(elapsed < 10000, `finished without waiting for the timeout (${elapsed} ms)`);
+});
+
 test('search_files searches content', async () => {
   const r = reg();
   const w = await r.invoke('write_file', { path: 'notes.md', content: 'quick fox\nscientific note' });

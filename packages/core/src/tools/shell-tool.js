@@ -24,7 +24,9 @@ export const run_command = {
     return await new Promise((resolve) => {
       // Timeout is handled here (not via spawn's `timeout` option): when a spawn fails
       // the stdio pipes would otherwise keep the event loop alive until the timer fires.
-      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true });
+      // stdin is closed: the tool is non-interactive, and an open pipe makes
+      // stdin-reading commands hang until the timeout.
+      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       let done = false;
       let timedOut = false;

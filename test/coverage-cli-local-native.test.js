@@ -98,8 +98,15 @@ if (!process.argv.includes('acp')) { console.log('FAKE_AGY_VERSION 1.0.0'); proc
   app.onRequest(A.session.setConfigOption, ({ params }) => { current = params.value; return { configOptions: catalog() }; });
   app.onRequest(A.session.prompt, async ({ client }) => {
     let onCancel = null;
-    const slow = () => new Promise((r) => { onCancel = r; setTimeout(r, 350); });
-    if (mode === 'slow') { cancelWaiter = () => onCancel?.(); await slow(); }
+    if (mode === 'slow') {
+      // A live tool event tells the driver the turn is really active, so it can
+      // send Ctrl+C deterministically instead of after a fixed delay.
+      await client.notify(methods.client.session.update, { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'tc1', title: 'read', status: 'pending' } });
+      const waitCancel = new Promise((r) => { onCancel = r; });
+      cancelWaiter = () => onCancel?.();
+      await waitCancel;
+      return { stopReason: 'cancelled' };
+    }
     if (cancelled) return { stopReason: 'cancelled' };
     await client.notify(methods.client.session.update, { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 'tc1', title: 'read', status: 'pending' } });
     await client.notify(methods.client.session.update, { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'native answer' } } });
@@ -212,13 +219,15 @@ try {
       ]);
       result = await launchGemini([]);
     } else if (mode === 'native-gemini-cancel') {
+      // First Ctrl+C is released only once the slow turn rendered its live tool
+      // event, so it always lands while the turn is active; the second press at
+      // the next prompt closes the agent.
       fakeTty([
         ['accept the provider terms (yes/no): ', 'yes'],
         ['agy> ', 'slow prompt'],
+        ['[Native tool] read — pending', '\\x03'],
         ['agy> ', '\\x03'],
       ]);
-      // First Ctrl+C must land while the slow turn is still running.
-      setTimeout(() => stdin.write('\\x03\\n'), 250);
       result = await launchGemini([]);
     } else if (mode === 'native-gemini-blank') {
       fakeTty([

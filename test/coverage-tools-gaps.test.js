@@ -75,8 +75,20 @@ test('search_files survives unreadable subdirectories', async (t) => {
 
 test('run_command abort on a fake win32 platform uses taskkill and finishes immediately', async (t) => {
   const root = await tmpRoot(t, 'sciagent-shell-');
+  // With process.platform faked to win32, spawn(shell:true) resolves the shell
+  // through ComSpec/cmd.exe. A portable stand-in keeps this test independent of
+  // a real Windows host: on Linux CI plain cmd.exe does not exist (ENOENT).
+  const shimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-cmd-'));
+  const cmdShim = path.join(shimDir, 'cmd.exe');
+  await fs.writeFile(cmdShim, `#!${process.execPath}\nsetTimeout(()=>{},500);\n`, { mode: 0o755 });
+  t.after(() => fs.rm(shimDir, { recursive: true, force: true }));
   const descriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+  const originalPath = process.env.PATH;
+  const originalComspec = [process.env.ComSpec, process.env.comspec];
   Object.defineProperty(process, 'platform', { value: 'win32' });
+  process.env.PATH = `${shimDir}${path.delimiter}${originalPath}`;
+  process.env.ComSpec = cmdShim;
+  process.env.comspec = cmdShim;
   try {
     const ac = new AbortController();
     const pending = run_command.execute({ command: nodeSleep(400), timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });
@@ -85,6 +97,9 @@ test('run_command abort on a fake win32 platform uses taskkill and finishes imme
     assert.match(out, /\(aborted\)/);
   } finally {
     Object.defineProperty(process, 'platform', descriptor);
+    process.env.PATH = originalPath;
+    if (originalComspec[0] === undefined) delete process.env.ComSpec; else process.env.ComSpec = originalComspec[0];
+    if (originalComspec[1] === undefined) delete process.env.comspec; else process.env.comspec = originalComspec[1];
   }
 });
 

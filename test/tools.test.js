@@ -55,6 +55,32 @@ test('run_command closes stdin so commands waiting for EOF do not hang', async (
   assert.ok(elapsed < 10000, `finished without waiting for the timeout (${elapsed} ms)`);
 });
 
+test('run_command timeout kills the whole process tree', async (t) => {
+  const r = reg();
+  const t0 = Date.now();
+  const out = await r.invoke('run_command', {
+    command: `node -e "require('fs').writeFileSync('gc.pid',String(process.pid));setTimeout(()=>{},60000)"`,
+    timeoutMs: 1500,
+  });
+  const elapsed = Date.now() - t0;
+  assert.match(out.output, /timeout: 1500 ms/);
+  assert.ok(elapsed < 15000, `timeout returns without waiting for the grandchild (${elapsed} ms)`);
+  const pid = Number(await fs.readFile(path.join(root, 'gc.pid'), 'utf8'));
+  t.after(() => {
+    try {
+      process.kill(pid);
+    } catch {}
+  });
+  assert.ok(Number.isInteger(pid) && pid > 0, 'grandchild wrote its pid');
+  let alive = true;
+  try {
+    process.kill(pid, 0);
+  } catch {
+    alive = false;
+  }
+  assert.equal(alive, false, 'grandchild was killed with the shell');
+});
+
 test('search_files searches content', async () => {
   const r = reg();
   const w = await r.invoke('write_file', { path: 'notes.md', content: 'quick fox\nscientific note' });

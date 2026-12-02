@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { sandboxEnabled, sandboxOutput } from '../sandbox/local.js';
 import { resolveSafe } from './fs-tools.js';
 
@@ -26,7 +26,7 @@ export const run_command = {
       // the stdio pipes would otherwise keep the event loop alive until the timer fires.
       // stdin is closed: the tool is non-interactive, and an open pipe makes
       // stdin-reading commands hang until the timeout.
-      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
       let out = '';
       let done = false;
       let timedOut = false;
@@ -43,8 +43,18 @@ export const run_command = {
       };
       const timer = setTimeout(() => {
         timedOut = true;
+        // Kill the whole tree: killing only the shell leaves descendants running,
+        // and their open stdio pipes keep this promise pending until they exit.
         try {
-          child.kill();
+          if (process.platform === 'win32') {
+            if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+          } else {
+            try {
+              process.kill(-child.pid, 'SIGKILL');
+            } catch {
+              child.kill('SIGKILL');
+            }
+          }
         } catch {}
       }, timeout);
       const grab = (d) => {

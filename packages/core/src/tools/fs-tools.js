@@ -131,7 +131,8 @@ export const edit_file = {
     if (count > 1 && !replaceAll) {
       throw new Error(`old text appears ${count} times; provide a more specific (longer) snippet or use replaceAll`);
     }
-    const out = replaceAll ? src.replaceAll(oldText, newText) : src.replace(oldText, newText);
+    // Function replacers keep "$&", "$1" and similar sequences literal in newText.
+    const out = replaceAll ? src.replaceAll(oldText, () => newText) : src.replace(oldText, () => newText);
     await writeRegular(workspaceRoot,p,out);
     return `${p} updated (${replaceAll ? count : 1} changes)`;
   },

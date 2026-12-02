@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { sandboxEnabled, sandboxOutput } from '../sandbox/local.js';
 import { resolveSafe } from './fs-tools.js';
 
@@ -19,19 +19,38 @@ export const run_command = {
   needsApproval: true,
   async execute({ command, cwd = '.', timeoutMs = 120_000 }, { workspaceRoot, cfg, signal }) {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,cwd,kind:'shell',code:command,timeoutMs,signal});
+    if(signal?.aborted)return 'exit code: ?\n(aborted)\n(no output)';
     const absCwd = resolveSafe(workspaceRoot, cwd);
     const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
     return await new Promise((resolve) => {
       // Timeout is handled here (not via spawn's `timeout` option): when a spawn fails
       // the stdio pipes would otherwise keep the event loop alive until the timer fires.
-      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true });
+      // stdin is closed: the tool is non-interactive, and an open pipe makes
+      // stdin-reading commands hang until the timeout.
+      const child = spawn(command, { shell: true, cwd: absCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
       let out = '';
       let done = false;
       let timedOut = false;
+      // Killing only the shell leaves descendants running, and their open stdio
+      // pipes keep this promise pending until they exit.
+      const killTree = () => {
+        try {
+          if (process.platform === 'win32') {
+            if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+          } else {
+            try {
+              process.kill(-child.pid, 'SIGKILL');
+            } catch {
+              child.kill('SIGKILL');
+            }
+          }
+        } catch {}
+      };
       const finish = (text) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         try {
           child.stdin?.destroy();
           child.stdout?.destroy();
@@ -41,10 +60,13 @@ export const run_command = {
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        try {
-          child.kill();
-        } catch {}
+        killTree();
       }, timeout);
+      const onAbort = () => {
+        killTree();
+        finish(`exit code: ?\n(aborted)\n${out || '(no output)'}`);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       const grab = (d) => {
         if (out.length < OUT_CAP) out += d.toString('utf8');
       };

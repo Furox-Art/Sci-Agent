@@ -280,3 +280,29 @@ test('deleting the current session starts a fresh "default" session without titl
   const fresh = JSON.parse(await fs.readFile(path.join(sessDir, 'default.json'), 'utf8'));
   assert.equal(fresh.title, 'default');
 });
+
+test('first REPL turn creates .sci-agent-sessions and persists history in a fresh workspace (piped stdin)', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-repl-save-'));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.writeFile(
+    path.join(root, 'sci-agent.config.json'),
+    JSON.stringify({ model: { provider: 'mock' }, skills: { sources: [] } }),
+  );
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'cli', 'bin', 'sci-agent.js');
+  const r = spawnSync(process.execPath, [bin, '--workspace', root], {
+    input: 'hello\n/exit\n',
+    encoding: 'utf8',
+    timeout: 120000,
+    // Scripted mock so the turn completes without a model server.
+    env: { ...process.env, SCI_AGENT_MOCK: JSON.stringify(['ok']) },
+  });
+  assert.equal(r.status, 0, `repl exited cleanly (stderr: ${r.stderr})`);
+  // A fresh workspace has no sessions directory; the first save must create it.
+  const stored = JSON.parse(await fs.readFile(path.join(root, '.sci-agent-sessions', 'default.json'), 'utf8'));
+  assert.equal(stored.id, 'default');
+  assert.equal(stored.title, 'default');
+  assert.ok(stored.messages.some((m) => m.role === 'user' && m.content === 'hello'), 'user turn is persisted');
+  assert.ok(stored.messages.some((m) => m.role === 'assistant' && m.content === 'ok'), 'assistant reply is persisted');
+});

@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import path from 'node:path';
-import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, createProvider, createRegistry, runAgentLoop, buildSystemPrompt, groupTools, fetchSkill, listPlugins, getPlugin, saveResearch, getResearch, searchResearch, lessonGate, sandboxEnabled, probeSandbox } from '../../core/src/index.js';
 import { buildSteering } from '../../core/src/eq/eq-layer.js';
@@ -77,6 +77,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   const saveHistory = () => {
     if(connection)return;
     try {
+      mkdirSync(sessionsDir, { recursive: true });
       if (sessionFile) {
         writeFileSync(
           sessionFile,

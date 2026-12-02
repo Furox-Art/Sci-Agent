@@ -19,6 +19,7 @@ export const run_command = {
   needsApproval: true,
   async execute({ command, cwd = '.', timeoutMs = 120_000 }, { workspaceRoot, cfg, signal }) {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,cwd,kind:'shell',code:command,timeoutMs,signal});
+    if(signal?.aborted)return 'exit code: ?\n(aborted)\n(no output)';
     const absCwd = resolveSafe(workspaceRoot, cwd);
     const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
     return await new Promise((resolve) => {
@@ -30,21 +31,9 @@ export const run_command = {
       let out = '';
       let done = false;
       let timedOut = false;
-      const finish = (text) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        try {
-          child.stdin?.destroy();
-          child.stdout?.destroy();
-          child.stderr?.destroy();
-        } catch {}
-        resolve(text);
-      };
-      const timer = setTimeout(() => {
-        timedOut = true;
-        // Kill the whole tree: killing only the shell leaves descendants running,
-        // and their open stdio pipes keep this promise pending until they exit.
+      // Killing only the shell leaves descendants running, and their open stdio
+      // pipes keep this promise pending until they exit.
+      const killTree = () => {
         try {
           if (process.platform === 'win32') {
             if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
@@ -56,7 +45,28 @@ export const run_command = {
             }
           }
         } catch {}
+      };
+      const finish = (text) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        try {
+          child.stdin?.destroy();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        } catch {}
+        resolve(text);
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        killTree();
       }, timeout);
+      const onAbort = () => {
+        killTree();
+        finish(`exit code: ?\n(aborted)\n${out || '(no output)'}`);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       const grab = (d) => {
         if (out.length < OUT_CAP) out += d.toString('utf8');
       };

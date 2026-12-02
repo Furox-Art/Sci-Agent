@@ -81,6 +81,43 @@ test('run_command timeout kills the whole process tree', async (t) => {
   assert.equal(alive, false, 'grandchild was killed with the shell');
 });
 
+test('run_command abort stops the running command tree', async (t) => {
+  const r = reg();
+  const ac = new AbortController();
+  const pidFile = path.join(root, 'ab.pid');
+  const t0 = Date.now();
+  const p = r.invoke('run_command', {
+    command: `node -e "require('fs').writeFileSync('ab.pid',String(process.pid));setTimeout(()=>{},60000)"`,
+    timeoutMs: 60000,
+  }, { signal: ac.signal });
+  // Abort only once the command runs, so the test exercises a live process.
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const ready = await fs.access(pidFile).then(() => true, () => false);
+    if (ready) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  ac.abort();
+  const out = await p;
+  const elapsed = Date.now() - t0;
+  assert.match(out.output, /\(aborted\)/);
+  assert.ok(elapsed < 15000, `abort returns without waiting for the command (${elapsed} ms)`);
+  const pid = Number(await fs.readFile(pidFile, 'utf8'));
+  t.after(() => {
+    try {
+      process.kill(pid);
+    } catch {}
+  });
+  assert.ok(Number.isInteger(pid) && pid > 0, 'command wrote its pid');
+  let alive = true;
+  try {
+    process.kill(pid, 0);
+  } catch {
+    alive = false;
+  }
+  assert.equal(alive, false, 'command was killed on abort');
+});
+
 test('search_files searches content', async () => {
   const r = reg();
   const w = await r.invoke('write_file', { path: 'notes.md', content: 'quick fox\nscientific note' });

@@ -31,6 +31,8 @@ export const run_command = {
       let out = '';
       let done = false;
       let timedOut = false;
+      let aborted = false;
+      const abortText = () => `exit code: ?\n(aborted)\n${out || '(no output)'}`;
       // Killing only the shell leaves descendants running, and their open stdio
       // pipes keep this promise pending until they exit.
       const killTree = () => {
@@ -63,8 +65,28 @@ export const run_command = {
         killTree();
       }, timeout);
       const onAbort = () => {
+        aborted = true;
         killTree();
-        finish(`exit code: ?\n(aborted)\n${out || '(no output)'}`);
+        // A resolved run_command means the command has stopped, so wait for the
+        // killed tree to actually vanish: SIGKILL delivery and zombie reaping
+        // lag the signal, and callers immediately observe the process table.
+        if (process.platform === 'win32' || !child.pid) {
+          finish(abortText());
+          return;
+        }
+        const deadline = Date.now() + 5000;
+        const poll = () => {
+          if (done) return;
+          let gone = false;
+          try {
+            process.kill(-child.pid, 0);
+          } catch {
+            gone = true;
+          }
+          if (gone || Date.now() > deadline) finish(abortText());
+          else setTimeout(poll, 10);
+        };
+        poll();
       };
       signal?.addEventListener('abort', onAbort, { once: true });
       const grab = (d) => {
@@ -75,6 +97,10 @@ export const run_command = {
       child.on('error', (e) => finish(`Error: ${e.message}`));
       child.on('close', (code, sig) => {
         if (out.length >= OUT_CAP) out += '\n...(output truncated)';
+        if (aborted) {
+          finish(abortText());
+          return;
+        }
         const tail = timedOut || sig === 'SIGTERM' ? `\n(timeout: ${timeout} ms)` : '';
         finish(`exit code: ${code ?? '?'}${tail}\n${out || '(no output)'}`);
       });

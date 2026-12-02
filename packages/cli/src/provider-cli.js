@@ -59,10 +59,10 @@ export async function launchOpenRouter(argv,startRepl){
     await startRepl(argv,{connection:{kind:'openrouter-account',model,provider:a.provider(model),label:'OpenRouter: '+clean(status.label),usageUrl:'https://openrouter.ai/activity'}});
   }finally{await v.close();}
 }
-async function officialCopilotLogin(){
+export async function officialCopilotLogin({platform=process.platform}={}){
   console.log('Sign in through the official GitHub Copilot CLI; no GitHub password or token is collected by Sci-Agent.');
   if((await question('Run copilot login (yes/no): ')).trim().toLowerCase()!=='yes')throw new Error('Cancelled');
-  if(process.platform==='win32')throw new Error('Run copilot login in your terminal, then restart Sci-Agent with --copilot.');
+  if(platform==='win32')throw new Error('Run copilot login in your terminal, then restart Sci-Agent with --copilot.');
   await new Promise((resolve,reject)=>{
     const p=spawn('copilot',['login'],{stdio:'inherit',env:copilotEnvironment(),shell:false});
     p.once('error',()=>reject(new Error('Install the official GitHub Copilot CLI and run copilot login: https://docs.github.com/copilot/how-tos/copilot-cli')));

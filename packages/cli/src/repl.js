@@ -422,68 +422,61 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           });
         }
       } else if (input === '/skills') {
-        if (busy) {
-          console.log(dim('(previous task running; please wait)'));
-        } else {
-          busy = true;
-          try {
-            const sources = cfg.skills?.sources ?? [];
-            if (!sources.length) {
-              console.log(dim('No skills loaded — add one with /skills add github:user/repo[/sub/path]'));
-            } else {
-              console.log(dim('Loading skills…'));
-              for (const source of sources) {
-                try {
-                  const sk = await fetchSkill(source);
-                  console.log(`${cyan(sk.name)} ${dim(`(${source})`)}\n  ${trunc(sk.description || sk.body, 160)}`);
-                } catch (e) {
-                  console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));
-                }
+        // The busy guard at the top of this handler already rejected concurrent
+        // commands, so this branch always runs with busy === false.
+        busy = true;
+        try {
+          const sources = cfg.skills?.sources ?? [];
+          if (!sources.length) {
+            console.log(dim('No skills loaded — add one with /skills add github:user/repo[/sub/path]'));
+          } else {
+            console.log(dim('Loading skills…'));
+            for (const source of sources) {
+              try {
+                const sk = await fetchSkill(source);
+                console.log(`${cyan(sk.name)} ${dim(`(${source})`)}\n  ${trunc(sk.description || sk.body, 160)}`);
+              } catch (e) {
+                console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));
               }
             }
-          } finally {
-            busy = false;
           }
+        } finally {
+          busy = false;
         }
       } else if (input === '/skills add') {
         console.log(red('Usage: /skills add github:user/repo[/sub/path]'));
       } else if (input.startsWith('/skills add ')) {
-        // Same busy guard as /skills and /test: adding fetches over the network, so an
-        // early /exit (or EOF) must wait for the result instead of silently dropping it.
+        // A set busy flag waits for an in-flight command instead of silently dropping
+        // this one when /exit (or EOF) arrives early; the top-of-handler guard has
+        // already ruled out concurrency, so busy is false here.
         const source = input.slice('/skills add '.length).trim();
-        if (!source) {
-          console.log(red('Usage: /skills add github:user/repo[/sub/path]'));
-        } else if (busy) {
-          console.log(dim('(previous task running; please wait)'));
-        } else {
-          busy = true;
-          // fetchSkill takes no signal (it sets its own 20 s fetch timeout), so race it
-          // against a hard 20 s timer to guarantee this command always terminates.
-          let timer;
+        busy = true;
+        // fetchSkill takes no signal (it sets its own 20 s fetch timeout), so race it
+        // against a hard 20 s timer to guarantee this command always terminates.
+        let timer;
+        try {
+          console.log(dim(`Adding skill ${source}…`));
+          const sk = await Promise.race([
+            fetchSkill(source),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('timed out after 20 s — the skill source did not answer')), 20_000);
+            }),
+          ]);
+          cfg.skills = cfg.skills ?? { sources: [] };
+          if (!cfg.skills.sources.includes(source)) cfg.skills.sources.push(source);
+          const cfile = path.join(cfg.agent.workspaceRoot, 'sci-agent.config.json');
+          let cur = {};
           try {
-            console.log(dim(`Adding skill ${source}…`));
-            const sk = await Promise.race([
-              fetchSkill(source),
-              new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error('timed out after 20 s — the skill source did not answer')), 20_000);
-              }),
-            ]);
-            cfg.skills = cfg.skills ?? { sources: [] };
-            if (!cfg.skills.sources.includes(source)) cfg.skills.sources.push(source);
-            const cfile = path.join(cfg.agent.workspaceRoot, 'sci-agent.config.json');
-            let cur = {};
-            try {
-              cur = JSON.parse(readFileSync(cfile, 'utf8'));
-            } catch {}
-            cur.skills = { sources: cfg.skills.sources };
-            writeFileSync(cfile, JSON.stringify(cur, null, 2));
-            console.log(`${cyan('✓ Skill added')}: ${sk.name} ${dim(`(${source})`)}`);
-          } catch (e) {
-            console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));
-          } finally {
-            clearTimeout(timer);
-            busy = false;
-          }
+            cur = JSON.parse(readFileSync(cfile, 'utf8'));
+          } catch {}
+          cur.skills = { sources: cfg.skills.sources };
+          writeFileSync(cfile, JSON.stringify(cur, null, 2));
+          console.log(`${cyan('✓ Skill added')}: ${sk.name} ${dim(`(${source})`)}`);
+        } catch (e) {
+          console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));
+        } finally {
+          clearTimeout(timer);
+          busy = false;
         }
       } else if (input === '/save') {
         const lines = ['# Sci-Agent Chat', '', new Date().toLocaleString('en-US'), ''];
@@ -503,30 +496,27 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
         writeFileSync(out, lines.join('\n'));
         console.log(dim(`Saved: ${out}`));
       } else if (input === '/test') {
-        // Same busy guard as /skills: /test calls the model, so it must not run while
-        // a task is streaming, and an early /exit (or EOF) must wait for its result.
-        if (busy) {
-          console.log(dim('(previous task running; please wait)'));
-        } else {
-          busy = true;
-          const t0 = Date.now();
-          const signal = AbortSignal.timeout(15_000);
-          try {
-            console.log(dim('Testing model connection…'));
-            const provider = providerForTurn();
-            const out = await provider.chat({ messages: [{ role: 'user', content: 'Reply with only "ok".' }], signal });
-            console.log(`${cyan('✓ connection ok')} (${Date.now() - t0} ms) — sample response: ${trunc(out.content, 40)}`);
-          } catch (e) {
-            console.log(
-              red(
-                signal.aborted || e?.name === 'AbortError' || e?.name === 'TimeoutError'
-                  ? `✕ failed (${Date.now() - t0} ms): timed out after 15 s — the model server did not answer`
-                  : `✕ failed (${Date.now() - t0} ms): ${trunc(e?.message, 200)}`,
-              ),
-            );
-          } finally {
-            busy = false;
-          }
+        // /test calls the model, so busy stays set while it runs and an early /exit
+        // (or EOF) waits for its result; the top-of-handler guard already ruled out
+        // concurrency, so busy is false here.
+        busy = true;
+        const t0 = Date.now();
+        const signal = AbortSignal.timeout(15_000);
+        try {
+          console.log(dim('Testing model connection…'));
+          const provider = providerForTurn();
+          const out = await provider.chat({ messages: [{ role: 'user', content: 'Reply with only "ok".' }], signal });
+          console.log(`${cyan('✓ connection ok')} (${Date.now() - t0} ms) — sample response: ${trunc(out.content, 40)}`);
+        } catch (e) {
+          console.log(
+            red(
+              signal.aborted || e?.name === 'AbortError' || e?.name === 'TimeoutError'
+                ? `✕ failed (${Date.now() - t0} ms): timed out after 15 s — the model server did not answer`
+                : `✕ failed (${Date.now() - t0} ms): ${trunc(e?.message, 200)}`,
+            ),
+          );
+        } finally {
+          busy = false;
         }
       } else if (input === '/clear') {
         latestResearch = null;
@@ -534,16 +524,14 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
         saveHistory();
         console.log(dim('Chat cleared (history file was also reset).'));
       } else {
-        // busy locks only tasks that call the model; menu commands always run.
-        if (busy) {
-          console.log(dim('(previous task running; please wait)'));
-        } else {
-          busy = true;
-          try {
-            await handle(input);
-          } finally {
-            busy = false;
-          }
+        // busy locks tasks that call the model so /exit (or EOF) waits for the answer;
+        // menu commands above never set it and the top-of-handler guard has already
+        // ruled out concurrency, so busy is false here.
+        busy = true;
+        try {
+          await handle(input);
+        } finally {
+          busy = false;
         }
       }
     } catch (e) {

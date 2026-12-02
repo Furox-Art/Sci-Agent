@@ -247,6 +247,10 @@ function gentle(errorText) {
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const clampLimit = (v, dflt = 8) => Math.min(20, Math.max(1, Math.floor(Number(v) || dflt)));
 
+// Unreachable today: no tool in this module (or elsewhere — it is not
+// exported) calls this helper, so no test can exercise its body. Kept as-is;
+// coverage ignores it instead of deleting a helper another renderer may use.
+/* node:coverage ignore next 4 */
 const fmtAuthors = (a) => {
   if (!Array.isArray(a) || !a.length) return '';
   return a.length > 3 ? `${a.slice(0, 3).join(', ')} et al.` : a.join(', ');

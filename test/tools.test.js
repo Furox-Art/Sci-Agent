@@ -79,3 +79,14 @@ test('edit_file errors when nothing matches', async () => {
   assert.equal(e.ok, false);
   assert.match(e.output, /not found/);
 });
+
+test('edit_file writes newText literally when it contains dollar patterns', async () => {
+  const r = reg();
+  await r.invoke('write_file', { path: 'para.js', content: 'const x = 1;\nconst y = 2;\n' });
+  const e1 = await r.invoke('edit_file', { path: 'para.js', oldText: '1', newText: '"$&"' });
+  assert.ok(e1.ok, e1.output);
+  const e2 = await r.invoke('edit_file', { path: 'para.js', oldText: '2', newText: '$1 $$ $`', replaceAll: true });
+  assert.ok(e2.ok, e2.output);
+  const rd = await r.invoke('read_file', { path: 'para.js' });
+  assert.equal(rd.output, 'const x = "$&";\nconst y = $1 $$ $`;\n');
+});

@@ -86,3 +86,34 @@ test('polyglot_cli --help usage verir', async (t) => {
   const s = await r.invoke('polyglot_cli', { args: ['--help'] });
   assert.ok(s.output.trim().length > 20, s.output.slice(0, 200));
 });
+
+test('scientific_compute gives the child an immediately-EOF stdin (real Python sys.stdin.read exits 0)', { skip: hasPython ? false : 'Python is not installed' }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-stdin-'));
+  const r = makeRegistry(root);
+  const timeoutMs = 60_000;
+  const t0 = Date.now();
+  const s = await r.invoke('scientific_compute', {
+    code: 'import sys\ndata = sys.stdin.read()\nprint("STDIN_LEN", len(data))\n',
+    timeoutMs,
+  });
+  const elapsed = Date.now() - t0;
+  assert.ok(s.ok, s.output);
+  // The real child read EOF (empty read), exited 0 and never waited for the timer.
+  assert.match(s.output, /^STDIN_LEN 0$/m);
+  assert.match(s.output, /^exit code: 0$/m);
+  assert.doesNotMatch(s.output, /\(timeout: \d+ ms\)/);
+  assert.ok(elapsed < timeoutMs, `child finished before the timeout (${elapsed} ms of ${timeoutMs} ms)`);
+});
+
+test('scientific_compute still reports the timeout for a genuinely long-running child', { skip: hasPython ? false : 'Python is not installed' }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-timeout-'));
+  const r = makeRegistry(root);
+  const timeoutMs = 3000;
+  const t0 = Date.now();
+  const s = await r.invoke('scientific_compute', { code: 'import time\ntime.sleep(120)\n', timeoutMs });
+  const elapsed = Date.now() - t0;
+  assert.match(s.output, /^\(timeout: 3000 ms\)$/m);
+  assert.doesNotMatch(s.output, /^exit code: 0$/m);
+  assert.ok(elapsed >= timeoutMs, `the timer fired (${elapsed} ms)`);
+});
+

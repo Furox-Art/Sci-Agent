@@ -16,7 +16,8 @@ const MAX_TIMEOUT_MS = 600_000;
 function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     const env = { ...process.env, PYTHONUTF8: '1' };
-    const child = spawn(exe, args, { cwd, windowsHide: true, env });
+    // stdin is 'ignore' (immediately EOF): nothing here writes to child.stdin, and an open pipe makes a stdin-reading child block until the timeout.
+    const child = spawn(exe, args, { cwd, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let done = false;
     let timedOut = false;

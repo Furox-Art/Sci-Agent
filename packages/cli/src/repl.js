@@ -84,10 +84,14 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           JSON.stringify({ id: path.basename(sessionFile, '.json'), title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
         );
       } else {
+        const fresh = path.join(sessionsDir, 'default.json');
         writeFileSync(
-          path.join(sessionsDir, 'default.json'),
+          fresh,
           JSON.stringify({ id: 'default', title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
         );
+        // Adopt the new file as the current session only after the write succeeded, so a
+        // failed write can never leave the session pointing at a file that was not created.
+        sessionFile = fresh;
       }
     } catch {}
   };

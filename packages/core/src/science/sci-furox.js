@@ -14,7 +14,9 @@ const OUT_CAP = 50_000;
 
 function runProcess(exe, args, { cwd, timeout = 120_000 } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(exe, args, { cwd, windowsHide: true });
+    // stdin is 'ignore' (immediately EOF): nothing in this module ever writes to
+    // child.stdin, and an open pipe makes any stdin-reading child block until the timeout.
+    const child = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let done = false;
     let timedOut = false;

@@ -306,3 +306,128 @@ test('first REPL turn creates .sci-agent-sessions and persists history in a fres
   assert.ok(stored.messages.some((m) => m.role === 'user' && m.content === 'hello'), 'user turn is persisted');
   assert.ok(stored.messages.some((m) => m.role === 'assistant' && m.content === 'ok'), 'assistant reply is persisted');
 });
+
+test('a fresh session adopts default.json, so a rename persists and the listing marks it current (piped stdin)', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-repl-fresh-'));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.writeFile(
+    path.join(root, 'sci-agent.config.json'),
+    JSON.stringify({ model: { provider: 'mock' }, skills: { sources: [] } }),
+  );
+  // No .sci-agent-sessions at all: the first /clear creates default.json and the
+  // session must adopt that file as the current one (no restart, no switch).
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'cli', 'bin', 'sci-agent.js');
+  const r = spawnSync(process.execPath, [bin, '--workspace', root], {
+    input: '/clear\n/sessions ren 1 FixtureTitle\n/clear\n/sessions\n/exit\n',
+    encoding: 'utf8',
+    timeout: 120000,
+  });
+  assert.equal(r.status, 0, `repl exited cleanly (stderr: ${r.stderr})`);
+  const out = String(r.stdout).replace(/\x1b\[[0-9;]*m/g, '').replace(/^sci> /gm, '');
+  // The rename is acknowledged …
+  assert.match(out, /^(?:sci> )?Renamed: FixtureTitle$/m);
+  // … the listing marks that very session as the current one …
+  assert.match(out, /^(?:sci> )? {2}1\. FixtureTitle \d+ messages · .* ← current$/m);
+  // … and the title survived the save that the second /clear performed afterwards.
+  const stored = JSON.parse(await fs.readFile(path.join(root, '.sci-agent-sessions', 'default.json'), 'utf8'));
+  assert.equal(stored.title, 'FixtureTitle');
+});
+
+test('deleting the current session then saving starts a fresh default session that becomes current (piped stdin)', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-repl-delcurrent-'));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.writeFile(
+    path.join(root, 'sci-agent.config.json'),
+    JSON.stringify({ model: { provider: 'mock' }, skills: { sources: [] } }),
+  );
+  const sessDir = path.join(root, '.sci-agent-sessions');
+  await fs.mkdir(sessDir);
+  await fs.writeFile(
+    path.join(sessDir, 'ghost.json'),
+    JSON.stringify({
+      id: 'ghost',
+      title: 'ghost-session',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hi' },
+      ],
+    }),
+  );
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'cli', 'bin', 'sci-agent.js');
+  const r = spawnSync(process.execPath, [bin, '--workspace', root], {
+    input: '/sessions del 1\n/clear\n/sessions\n/exit\n',
+    encoding: 'utf8',
+    timeout: 120000,
+  });
+  assert.equal(r.status, 0, `repl exited cleanly (stderr: ${r.stderr})`);
+  const out = String(r.stdout).replace(/\x1b\[[0-9;]*m/g, '').replace(/^sci> /gm, '');
+  assert.match(out, /^Session deleted: ghost-session \(it was the current session; started fresh\)$/m);
+  await assert.rejects(() => fs.access(path.join(sessDir, 'ghost.json')));
+  // The fresh default session exists and is the current one right after its first save.
+  assert.match(out, /^(?:sci> )? {2}1\. default \d+ messages · .* ← current$/m);
+  const fresh = JSON.parse(await fs.readFile(path.join(sessDir, 'default.json'), 'utf8'));
+  assert.equal(fresh.id, 'default');
+  assert.equal(fresh.title, 'default');
+});
+
+test('startup loads the most recent session and /sessions <no> still switches (piped stdin)', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-repl-switch-'));
+  t.after(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.writeFile(
+    path.join(root, 'sci-agent.config.json'),
+    JSON.stringify({ model: { provider: 'mock' }, skills: { sources: [] } }),
+  );
+  const sessDir = path.join(root, '.sci-agent-sessions');
+  await fs.mkdir(sessDir);
+  await fs.writeFile(
+    path.join(sessDir, 'older.json'),
+    JSON.stringify({
+      id: 'older',
+      title: 'Older',
+      updatedAt: '2026-01-01T10:00:00.000Z',
+      messages: [
+        { role: 'system', content: 'sys-older' },
+        { role: 'user', content: 'old question' },
+      ],
+    }),
+  );
+  await fs.writeFile(
+    path.join(sessDir, 'newer.json'),
+    JSON.stringify({
+      id: 'newer',
+      title: 'Newer',
+      updatedAt: '2026-02-01T10:00:00.000Z',
+      messages: [
+        { role: 'system', content: 'sys-newer' },
+        { role: 'user', content: 'new question' },
+      ],
+    }),
+  );
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'cli', 'bin', 'sci-agent.js');
+  const r = spawnSync(process.execPath, [bin, '--workspace', root], {
+    input: '/sessions\n/sessions 2\n/sessions\n/exit\n',
+    encoding: 'utf8',
+    timeout: 120000,
+  });
+  assert.equal(r.status, 0, `repl exited cleanly (stderr: ${r.stderr})`);
+  const out = String(r.stdout).replace(/\x1b\[[0-9;]*m/g, '').replace(/^sci> /gm, '');
+  // Startup still picks the most recently updated session.
+  assert.match(out, /^Previous session loaded \(1 messages\) — \/clear to reset\.$/m);
+  assert.match(out, /^(?:sci> )? {2}1\. Newer 1 messages · 2026-02-01 10:00 ← current$/m);
+  assert.match(out, /^(?:sci> )? {2}2\. Older 1 messages · 2026-01-01 10:00$/m);
+  // Switching still loads the chosen session and makes it the current one.
+  assert.match(out, /^Switched to session: Older \(1 messages\)$/m);
+  const [, afterSwitch] = out.split('Switched to session: Older (1 messages)');
+  assert.match(afterSwitch, /^(?:sci> )? {2}\d\. Older \d+ messages · .* ← current$/m);
+  assert.equal([...afterSwitch.matchAll(/← current/g)].length, 1, 'exactly one session is current after the switch');
+  const older = JSON.parse(await fs.readFile(path.join(sessDir, 'older.json'), 'utf8'));
+  assert.equal(older.title, 'Older');
+  assert.ok(older.messages.some((m) => m.role === 'user' && m.content === 'old question'));
+});

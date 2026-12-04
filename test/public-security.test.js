@@ -29,7 +29,9 @@ test('path guard rejects file symlink reads/writes/edits and statistics',async t
 });
 test('path guard blocks directory symlinks and new writes through linked parents',async t=>{
  const {root,outside,r}=await fixture(t);
- try{await symlink(outside,path.join(root,'escape'),'dir');}catch(e){if(process.platform==='win32'&&e.code==='EPERM'){t.skip('Windows symlink permission unavailable');return;}throw e;}
+ // A junction is an unprivileged directory reparse point and lstat reports it
+ // as a symbolic link, so the directory case stays covered on Windows too.
+ await symlink(outside,path.join(root,'escape'),process.platform==='win32'?'junction':'dir');
  for(const [tool,args] of [
  ['read_file',{path:'escape/private.csv'}],['write_file',{path:'escape/new.txt',content:'x'}],
  ['list_dir',{path:'escape'}],['search_files',{path:'escape',pattern:'value'}],

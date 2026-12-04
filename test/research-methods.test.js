@@ -108,9 +108,11 @@ test('memory persistence, deduplication, scoped retrieval and integrity',async t
   await writeFile(file,JSON.stringify(record));
   await assert.rejects(()=>getResearch(root,a.id),/integrity check/);
 });
-test('memory rejects symbolic-link stores', {skip:process.platform==='win32'},async t=>{
+test('memory rejects symbolic-link stores', async t=>{
   const root=await tmp(t), other=await tmp(t);
-  await symlink(other,path.join(root,'.sci-agent-research'),'dir');
+  // A junction is an unprivileged directory reparse point and lstat reports it
+  // as a symbolic link, so this stays covered on Windows too.
+  await symlink(other,path.join(root,'.sci-agent-research'),process.platform==='win32'?'junction':'dir');
   await assert.rejects(()=>searchResearch(root),/real directory/);
 });
 

@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, readFileSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolvePython } from '../packages/core/src/science/pybridge.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'sciagent-cov-repl-driver-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -29,6 +30,22 @@ writeFileSync(
   `#!${process.execPath}\nlet raw='';process.stdin.on('data',(d)=>raw+=d);process.stdin.on('end',()=>{process.stdout.write(JSON.stringify({system_instruction:'Steer with SI units.',policy:{name:'careful',register:'formal'}})+'\\n');});\n`,
 );
 chmodSync(path.join(eqBin, 'eq-layer'), 0o755);
+
+// A Windows host that has the eq-layer Python package installed satisfies
+// buildSteering through the 'portable' transport, so the console-script path
+// under test is never reached. This stand-in interpreter keeps the CI shape
+// (no eq-layer package) by failing the `-c` probe while still delegating every
+// script invocation — the vendored lesson-gate CLI — to the real interpreter.
+const hostPython = process.platform === 'win32' ? resolvePython() : null;
+const pythonShim = path.join(root, 'py-shim');
+if (hostPython && path.isAbsolute(hostPython)) {
+  mkdirSync(pythonShim);
+  writeFileSync(
+    path.join(pythonShim, 'python'),
+    `#!${process.execPath}\nconst { spawnSync } = require('node:child_process');\nif (process.argv.includes('-c')) process.exit(1);\nconst r = spawnSync(${JSON.stringify(hostPython)}, process.argv.slice(2), { stdio: 'inherit' });\nprocess.exit(r.status ?? 1);\n`,
+  );
+  chmodSync(path.join(pythonShim, 'python'), 0o755);
+}
 
 let serial = 0;
 function workspace(cfg, sessions = null) {
@@ -48,6 +65,7 @@ writeFileSync(
   driver,
   String.raw`
 import * as fs from 'node:fs';
+import * as nodePath from 'node:path';
 
 const mode = process.argv[2];
 const ws = process.env.WS;
@@ -60,7 +78,7 @@ const { PassThrough } = await import('node:stream');
 const stdin = new PassThrough();
 Object.defineProperty(process, 'stdin', { value: stdin, configurable: true });
 Object.defineProperty(stdin, 'isTTY', { value: true, configurable: true });
-if (process.env.EQ_BIN) process.env.PATH = process.env.EQ_BIN + ':' + process.env.PATH;
+if (process.env.EQ_BIN) process.env.PATH = process.env.EQ_BIN + nodePath.delimiter + process.env.PATH;
 
 const cfgPath = ws + '/sci-agent.config.json';
 if (mode === 'skills') {
@@ -208,11 +226,22 @@ try {
 );
 
 const execFileP = promisify(execFile);
+// Windows cannot run the `#!` eq-layer fixture and cannot be given a `.cmd`
+// shim, so the child driver preloads test/support/win-fixture-exec.mjs.
+const win32 = process.platform === 'win32';
+const winPreload = win32 ? ['--import', new URL('./support/win-fixture-exec.mjs', import.meta.url).href] : [];
+// The scenarios assert the PATH console-script ('cli') transport. A Python
+// interpreter that happens to have eq-layer installed would win the 'portable'
+// race, so the interpreter discovery variables are scrubbed.
+const PYTHON_ENV = /^(sci_agent_python|localappdata|programfiles|programw6432)$/;
 async function run(mode, ws, env = {}) {
+  const childEnv = { ...process.env, WS: ws, REPL_URL: replUrl, EQ_BIN: eqBin, SCI_AGENT_FIXTURE_ROOT: root };
+  for (const key of Object.keys(childEnv)) if (PYTHON_ENV.test(key.toLowerCase())) delete childEnv[key];
+  if (hostPython && path.isAbsolute(hostPython)) childEnv.SCI_AGENT_PYTHON = path.join(pythonShim, 'python');
   let stdout;
   try {
-    ({ stdout } = await execFileP(process.execPath, [driver, mode], {
-      env: { ...process.env, WS: ws, REPL_URL: replUrl, EQ_BIN: eqBin, ...env },
+    ({ stdout } = await execFileP(process.execPath, [...winPreload, driver, mode], {
+      env: { ...childEnv, ...env },
       encoding: 'utf8',
       timeout: 120000,
     }));

@@ -124,6 +124,9 @@ const run = (mode, env = {}) => {
   const base = { ...process.env, EQ_URL: eqUrl };
   for (const key of Object.keys(base)) {
     if (key.toLowerCase() === 'path') delete base[key];
+    // A host interpreter discovered through these variables would satisfy the
+    // 'portable' transport and hide the console-script paths under test.
+    if (/^(sci_agent_python|localappdata|programfiles|programw6432)$/.test(key.toLowerCase())) delete base[key];
   }
   const out = execFileSync(process.execPath, [driver, mode], {
     env: { ...base, PATH: '', ...env },

@@ -78,6 +78,10 @@ test('run_command abort on a fake win32 platform uses taskkill and finishes imme
   // With process.platform faked to win32, spawn(shell:true) resolves the shell
   // through ComSpec/cmd.exe. A portable stand-in keeps this test independent of
   // a real Windows host: on Linux CI plain cmd.exe does not exist (ENOENT).
+  // A real Windows host already has cmd.exe and taskkill, and a `#!` script
+  // named cmd.exe is not a PE image there (spawn UNKNOWN), so the stand-in is
+  // only installed on POSIX.
+  const hostIsWindows = process.platform === 'win32';
   const shimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-cmd-'));
   const cmdShim = path.join(shimDir, 'cmd.exe');
   await fs.writeFile(cmdShim, `#!${process.execPath}\nsetTimeout(()=>{},500);\n`, { mode: 0o755 });
@@ -86,9 +90,11 @@ test('run_command abort on a fake win32 platform uses taskkill and finishes imme
   const originalPath = process.env.PATH;
   const originalComspec = [process.env.ComSpec, process.env.comspec];
   Object.defineProperty(process, 'platform', { value: 'win32' });
-  process.env.PATH = `${shimDir}${path.delimiter}${originalPath}`;
-  process.env.ComSpec = cmdShim;
-  process.env.comspec = cmdShim;
+  if (!hostIsWindows) {
+    process.env.PATH = `${shimDir}${path.delimiter}${originalPath}`;
+    process.env.ComSpec = cmdShim;
+    process.env.comspec = cmdShim;
+  }
   try {
     const ac = new AbortController();
     const pending = run_command.execute({ command: nodeSleep(400), timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });

@@ -593,6 +593,9 @@ console.log('PBRESULT ' + JSON.stringify(res));
     if (lower === 'sci_agent_python' || lower === 'localappdata' || lower === 'programfiles' || lower === 'path') {
       delete baseEnv[key];
     }
+    // Windows resolves a child ProgramFiles lookup against ProgramW6432 when
+    // both spellings are present, so the override only sticks once it is gone.
+    if (lower === 'programw6432') delete baseEnv[key];
   }
   const run = (mode, env) => {
     const out = execFileSync(process.execPath, [driver, mode], {

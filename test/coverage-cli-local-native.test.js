@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -268,20 +268,28 @@ try {
 }
 `);
 
-const baseEnv = { ...process.env, LOCAL_URL: localUrl, NATIVE_URL: nativeUrl, SDK_URL: sdkUrl, SERVER_URL: endpoint, TMPROOT: root };
+const baseEnv = { ...process.env, LOCAL_URL: localUrl, NATIVE_URL: nativeUrl, SDK_URL: sdkUrl, SERVER_URL: endpoint, TMPROOT: root, SCI_AGENT_FIXTURE_ROOT: root };
 const execFileP = promisify(execFile);
+// Windows cannot run the `#!` fixtures and cannot be given a `.cmd` shim, so the
+// child driver preloads test/support/win-fixture-exec.mjs (see that file).
+const win32 = process.platform === 'win32';
+const winPreload = win32 ? ['--import', new URL('./support/win-fixture-exec.mjs', import.meta.url).href] : [];
 // Scenarios are spawned asynchronously so this file's fixture servers keep
 // answering while the child runs (a sync spawn would block the event loop and
 // every probe would time out).
 const run = async (mode, env = {}) => {
-  const { stdout } = await execFileP(process.execPath, [driver, mode], {
+  const { stdout } = await execFileP(process.execPath, [...winPreload, driver, mode], {
     env: { ...baseEnv, ...env },
     encoding: 'utf8',
     timeout: 120000,
   });
   return stdout;
 };
-const plainPath = '/usr/bin:/bin:/usr/local/bin';
+// A PATH that offers none of the fixture executables.
+const plainBin = path.join(root, 'plain-bin');
+if (win32) mkdirSync(plainBin);
+const plainPath = win32 ? plainBin : '/usr/bin:/bin:/usr/local/bin';
+const onPath = (dir) => [dir, plainPath].join(path.delimiter);
 
 test('launchLocal advertises the local connection and hands the REPL the provider', async () => {
   const out = await run('local-ok', { PATH: plainPath });
@@ -295,18 +303,18 @@ test('launchLocal reports the runtime hint when the server is unreachable', asyn
 });
 
 test('launchLocal --local-start waits for readiness and uses the started Ollama server', async () => {
-  const out = await run('local-start-ok', { PATH: `${binDir}:${plainPath}` });
+  const out = await run('local-start-ok', { PATH: onPath(binDir) });
   assert.match(out, /Local inference: tiny:latest @ http:\/\/127\.0\.0\.1:11434\/v1/);
   assert.match(out, /STARTREPL .*"kind":"local-model"/);
 });
 
 test('launchLocal --local-start fails when the server exits early', async () => {
-  const out = await run('local-start-exits', { PATH: `${exitBin}:${plainPath}` });
+  const out = await run('local-start-exits', { PATH: onPath(exitBin) });
   assert.match(out, /DRIVER_ERR .*Ollama server exited before readiness/);
 });
 
 test('launchLocal --local-start fails politely when readiness never arrives', async () => {
-  const out = await run('local-start-stuck', { PATH: `${stuckBin}:${plainPath}` });
+  const out = await run('local-start-stuck', { PATH: onPath(stuckBin) });
   assert.match(out, /DRIVER_ERR .*Ollama server did not become ready/);
 });
 
@@ -340,7 +348,10 @@ test('localCommand prints reachability and validates its option surface', async 
 
 test('nativeWorkspace accepts only a real directory', async () => {
   const out = await run('native-workspace', { PATH: plainPath });
-  assert.match(out, /WS0 \//);
+  // nativeWorkspace([]) resolves the driver's cwd; compare against the real one
+  // instead of assuming POSIX separators.
+  const cwd = realpathSync(process.cwd()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(out, new RegExp('^WS0 ' + cwd + '$', 'm'));
   assert.match(out, /WSERR Native agent modes accept only --workspace <directory>/);
   assert.match(out, /WSERR Workspace must be a directory/);
 });
@@ -348,12 +359,12 @@ test('nativeWorkspace accepts only a real directory', async () => {
 test('launchClaude requires a TTY, records consent and runs the official binary', async () => {
   const noTty = await run('native-tty-required', { PATH: plainPath });
   assert.match(noTty, /DRIVER_ERR .*Native agent sessions require an interactive terminal/);
-  const ok = await run('native-claude-ok', { PATH: `${binDir}:${plainPath}` });
+  const ok = await run('native-claude-ok', { PATH: onPath(binDir) });
   assert.match(ok, /Claude Code — native local agent session/);
   assert.match(ok, /FAKE_CLAUDE_RAN \[\]/);
-  const declined = await run('native-claude-no', { PATH: `${binDir}:${plainPath}` });
+  const declined = await run('native-claude-no', { PATH: onPath(binDir) });
   assert.match(declined, /DRIVER_ERR .*Cancelled/);
-  const exited = await run('native-claude-exit', { PATH: `${binDir}:${plainPath}`, CLAUDE_EXIT: '2' });
+  const exited = await run('native-claude-exit', { PATH: onPath(binDir), CLAUDE_EXIT: '2' });
   assert.match(exited, /DRIVER_ERR .*claude exited \(2\)/);
 });
 
@@ -374,14 +385,14 @@ test('nativeAuthCommand covers text commands, usage and extra-flag rejection', a
 });
 
 test('nativeAuthCommand runs the official Claude and agy binaries for account actions', async () => {
-  const login = await run('native-claude-login', { PATH: `${binDir}:${plainPath}` });
+  const login = await run('native-claude-login', { PATH: onPath(binDir) });
   assert.match(login, /FAKE_CLAUDE_RAN \["auth","login"\]/);
-  const version = await run('native-gemini-version', { PATH: `${binDir}:${plainPath}` });
+  const version = await run('native-gemini-version', { PATH: onPath(binDir) });
   assert.match(version, /FAKE_AGY_VERSION 1\.0\.0/);
 });
 
 test('launchGemini drives the ACP session end to end', async () => {
-  const out = await run('native-gemini-flow', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'normal' });
+  const out = await run('native-gemini-flow', { PATH: onPath(binDir), AGY_MODE: 'normal' });
   assert.match(out, /Connected native ACP agent: antigravity/);
   assert.match(out, /\[Native tool\] read — pending/);
   assert.match(out, /native answer/);
@@ -392,29 +403,29 @@ test('launchGemini drives the ACP session end to end', async () => {
 });
 
 test('launchGemini cancels the active turn on Ctrl+C and closes on the second press', async () => {
-  const out = await run('native-gemini-cancel', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'slow' });
+  const out = await run('native-gemini-cancel', { PATH: onPath(binDir), AGY_MODE: 'slow' });
   assert.match(out, /Cancelling native turn… Press Ctrl\+C again to close the agent\./);
   assert.match(out, /\[Native turn: cancelled\]/);
   assert.match(out, /DRIVER_OK/);
 });
 
 test('launchGemini keeps the current model on a blank answer and rejects invalid picks', async () => {
-  const blank = await run('native-gemini-blank', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'normal' });
+  const blank = await run('native-gemini-blank', { PATH: onPath(binDir), AGY_MODE: 'normal' });
   assert.match(blank, /DRIVER_OK/);
-  const bad = await run('native-gemini-bad-model', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'normal' });
+  const bad = await run('native-gemini-bad-model', { PATH: onPath(binDir), AGY_MODE: 'normal' });
   assert.match(bad, /DRIVER_ERR .*Invalid model selection/);
-  const noModel = await run('native-gemini-no-model', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'no-model' });
+  const noModel = await run('native-gemini-no-model', { PATH: onPath(binDir), AGY_MODE: 'no-model' });
   assert.match(noModel, /did not advertise a model selector/);
 });
 
 test('launchGemini maps ACP authentication errors and missing binaries to clear messages', async () => {
-  const auth = await run('native-gemini-auth-error', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'auth-error', NATIVE_URL: nativeUrl });
+  const auth = await run('native-gemini-auth-error', { PATH: onPath(binDir), AGY_MODE: 'auth-error', NATIVE_URL: nativeUrl });
   assert.match(auth, /DRIVER_ERR .*Native agent authentication required; run sci-agent auth gemini login and retry/);
   const missing = await run('native-gemini-missing', { PATH: plainPath });
   assert.match(missing, /DRIVER_ERR .*Install official Antigravity CLI with ACP support/);
 });
 
 test('launchGemini closes cleanly when the agent connection drops', async () => {
-  const out = await run('native-gemini-drop', { PATH: `${binDir}:${plainPath}`, AGY_MODE: 'drop' });
+  const out = await run('native-gemini-drop', { PATH: onPath(binDir), AGY_MODE: 'drop' });
   assert.match(out, /DRIVER_OK/);
 });

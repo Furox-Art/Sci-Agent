@@ -18,7 +18,7 @@ import { promisify } from 'node:util';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CopilotProvider, copilotSessionConfig, parseCopilotReply } from '../packages/core/src/auth/copilot-provider.js';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'sciagent-accounts-'));
@@ -28,7 +28,15 @@ const repoUrl = new URL('../', import.meta.url).href;
 const sdkUrl = new URL('../node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js', import.meta.url).href;
 const binPath = fileURLToPath(new URL('../packages/cli/bin/sci-agent.js', import.meta.url));
 const execFileP = promisify(execFile);
-const plainPath = '/usr/bin:/bin:/usr/local/bin';
+// Windows cannot run the `#!` fixtures and cannot be given a `.cmd` shim, so the
+// child drivers preload test/support/win-fixture-exec.mjs (see that file).
+const win32 = process.platform === 'win32';
+const winPreload = win32 ? ['--import', new URL('./support/win-fixture-exec.mjs', import.meta.url).href] : [];
+// A PATH that offers none of the fixture executables.
+const plainBin = path.join(root, 'plain-bin');
+if (win32) mkdirSync(plainBin);
+const plainPath = win32 ? plainBin : '/usr/bin:/bin:/usr/local/bin';
+const onPath = (dir) => [dir, plainPath].join(path.delimiter);
 
 // --- fixture executables -----------------------------------------------------
 const binMain = path.join(root, 'bin');
@@ -43,12 +51,14 @@ const writeBin = (dir, name, body) => {
   chmodSync(file, 0o755);
   return file;
 };
-// xdg-open fixture: records the authorization URL and completes the OAuth
-// loopback callback with a synthetic code and an issued client id.
-writeBin(binMain, 'xdg-open', String.raw`
+// Browser-opener fixture: records the authorization URL and completes the OAuth
+// loopback callback with a synthetic code and an issued client id. POSIX uses
+// `xdg-open <url>`; Windows uses `rundll32.exe url.dll,FileProtocolHandler <url>`,
+// so the same body is installed under both names with the matching argument.
+const oauthOpener = (urlExpr) => String.raw`
 const fs = require('node:fs');
 const http = require('node:http');
-const url = process.argv[2];
+const url = ${urlExpr};
 fs.writeFileSync(process.env.AUTH_URL_FILE, url);
 const u = new URL(url);
 const redirect = u.searchParams.get('redirect_uri');
@@ -59,9 +69,13 @@ cb.searchParams.set('code', 'synthetic-code');
 const cid = u.searchParams.get('client_id');
 cb.searchParams.set('client_id', /^oaiapp_/.test(cid || '') ? cid : 'oaiapp_test_registration');
 http.get(cb, res => { res.resume(); process.exit(res.statusCode === 200 ? 0 : 4); }).on('error', () => process.exit(5));
-`);
+`;
+writeBin(binMain, 'xdg-open', oauthOpener('process.argv[2]'));
+writeBin(binMain, 'rundll32.exe', oauthOpener('process.argv[process.argv.length - 1]'));
 writeBin(binBrowserOk, 'xdg-open', 'process.exit(0);');
+writeBin(binBrowserOk, 'rundll32.exe', 'process.exit(0);');
 writeBin(binBrowserExit, 'xdg-open', 'process.exit(1);');
+writeBin(binBrowserExit, 'rundll32.exe', 'process.exit(1);');
 // Official Copilot CLI fixture: a successful `copilot login` records itself so
 // the SDK fixture switches to the authenticated account on the retry.
 writeBin(binMain, 'copilot', String.raw`
@@ -649,21 +663,27 @@ const run = async (mode, env = {}) => {
     ...process.env,
     REPO_ROOT_URL: repoUrl,
     HOME: home,
+    // os.homedir() reads USERPROFILE on Windows and ignores HOME, so the
+    // throw-away vault would otherwise land in the real profile and leak
+    // state between scenarios.
+    USERPROFILE: home,
     XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     AUTH_URL_FILE: authFile,
     SDK_URL: sdkUrl,
     // The fixture directory offers xdg-open (OAuth loopback), copilot, claude
     // and agy. Scenarios that need a missing executable override PATH.
-    PATH: `${binMain}:${plainPath}`,
+    PATH: onPath(binMain),
     FAKE_COPILOT: 'ok',
     BIN_MAIN: binMain,
     BIN_BROWSER_OK: binBrowserOk,
     BIN_BROWSER_EXIT: binBrowserExit,
     BIN_EMPTY: binEmpty,
+    SCI_AGENT_FIXTURE_ROOT: root,
     ...env,
   };
-  const { stdout } = await execFileP(process.execPath, ['--import', hookPath, driverPath, mode], {
+  // `--import` needs a file URL: a Windows absolute path parses as the `c:` scheme.
+  const { stdout } = await execFileP(process.execPath, ['--import', pathToFileURL(hookPath).href, ...winPreload, driverPath, mode], {
     env: childEnv,
     encoding: 'utf8',
     timeout: 60000,
@@ -690,7 +710,7 @@ test('account prompts require a TTY and a vault, and never reuse a wrong passphr
   assert.match(notty, /DRIVER_ERR Account commands require an interactive local terminal/);
   const missing = await run('cg-vault-missing', { PATH: plainPath });
   assert.match(missing, /DRIVER_ERR No local credential vault\. Sign in first\./);
-  const mismatch = await run('cg-create-mismatch', { PATH: `${binMain}:${plainPath}` });
+  const mismatch = await run('cg-create-mismatch', { PATH: onPath(binMain) });
   assert.match(mismatch, /DRIVER_ERR Vault passphrases differ/);
   const wrong = await run('cg-wrong-pass', { PATH: plainPath });
   assert.match(wrong, /DRIVER_ERR Cannot unlock ChatGPT vault: incorrect passphrase or damaged record/);
@@ -829,10 +849,10 @@ test('Copilot commands surface the official login flow and the filtered catalog'
   assert.doesNotMatch(models, /byok-model/);
   const failStart = await run('cp-failstart', { FAKE_COPILOT: 'fail-start' });
   assert.match(failStart, /DRIVER_ERR fake copilot start failure/);
-  const loginOk = await run('cp-login-ok', { PATH: `${binMain}:${plainPath}` });
+  const loginOk = await run('cp-login-ok', { PATH: onPath(binMain) });
   assert.match(loginOk, /Sign in through the official GitHub Copilot CLI/);
   assert.match(loginOk, /DRIVER_OK/);
-  const loginExit = await run('cp-login-exit', { PATH: `${binCopilotFail}:${plainPath}` });
+  const loginExit = await run('cp-login-exit', { PATH: onPath(binCopilotFail) });
   assert.match(loginExit, /DRIVER_ERR Copilot login did not complete/);
   const loginMissing = await run('cp-login-missing', { PATH: binEmpty });
   assert.match(loginMissing, /DRIVER_ERR Install the official GitHub Copilot CLI and run copilot login: https:\/\/docs\.github\.com\/copilot\/how-tos\/copilot-cli/);
@@ -847,7 +867,7 @@ test('launchCopilot retries after the official login and validates the catalog',
   assert.match(prompt, /DRIVER_ERR Copilot account mode is interactive only/);
   const otherError = await run('cp-launch-othererror', { FAKE_COPILOT: 'fail-start' });
   assert.match(otherError, /DRIVER_ERR fake copilot start failure/);
-  const unauth = await run('cp-launch-unauth', { FAKE_COPILOT: 'unauth', PATH: `${binMain}:${plainPath}` });
+  const unauth = await run('cp-launch-unauth', { FAKE_COPILOT: 'unauth', PATH: onPath(binMain) });
   assert.match(unauth, /Sign in through the official GitHub Copilot CLI/);
   assert.match(unauth, /GitHub Copilot: octocat — requests use this account.s eligible Copilot usage/);
   assert.match(unauth, /STARTREPL .*"kind":"copilot-plan","model":"cp-model-a","label":"GitHub Copilot: octocat"/);
@@ -868,9 +888,9 @@ test('providerMenu dispatches every provider branch', async () => {
   assert.match(openrouter, /STARTREPL .*"kind":"openrouter-account"/);
   const repl = await run('menu-repl');
   assert.match(repl, /STARTREPL \{"argv":\["--demo"\],"connection":null,"chatgpt":null\}/);
-  const claude = await run('menu-claude', { PATH: `${binMain}:${plainPath}` });
+  const claude = await run('menu-claude', { PATH: onPath(binMain) });
   assert.match(claude, /FAKE_CLAUDE_RAN \[\]/);
-  const gemini = await run('menu-gemini', { PATH: `${binMain}:${plainPath}` });
+  const gemini = await run('menu-gemini', { PATH: onPath(binMain) });
   assert.match(gemini, /Connected native ACP agent: antigravity/);
   const local = await run('menu-local');
   assert.match(local, /DRIVER_ERR Local model server unavailable or timed out: http:\/\/127\.0\.0\.1:1\/v1 Install Ollama from https:\/\/ollama\.com/);
@@ -890,7 +910,8 @@ test('the bin rejects conflicting provider flags through its top-level handler',
 });
 
 test('the bin dispatches every provider flag through its real entry point', () => {
-  const env = { ...process.env, HOME: mkdtempSync(path.join(root, 'home-bin-')), PATH: plainPath };
+  const binHome = mkdtempSync(path.join(root, 'home-bin-'));
+  const env = { ...process.env, HOME: binHome, USERPROFILE: binHome, PATH: plainPath };
   const runBin = (args, opts = {}) => spawnSync(process.execPath, [binPath, ...args], {
     encoding: 'utf8',
     timeout: 60000,

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ToolRegistry } from '@sci/core';
 import { resolvePython, findPythonScript } from '../packages/core/src/science/pybridge.js';
-import { plan_audit } from '../packages/core/src/science/sci-audit.js';
+import { plan_audit, runProcess } from '../packages/core/src/science/sci-audit.js';
 
 // plan-auditor kurulu mu? (exe yolu ya da python -m supervisor.cli ile kontrol)
 const pyExe = resolvePython();
@@ -88,4 +88,16 @@ test('plan_audit returns a string and Error/usage on unknown subcommand', { skip
   assert.equal(typeof s.output, 'string');
   assert.match(s.output, /Error|usage/i);
   assert.match(s.output, /exit code: (?!0\b)/, 'exit code must be reported as non-zero');
+});
+
+// Regression: a child that reads stdin must see EOF immediately. An open stdin
+// pipe makes such a child block until the timeout, so the run would report a
+// timeout instead of the child's own output.
+test('runProcess gives a stdin-reading child immediate EOF', async () => {
+  const script = "process.stdin.resume();process.stdin.on('end',()=>process.stdout.write('stdin-eof'));";
+  const res = await runProcess(process.execPath, ['-e', script], { timeout: 10000 });
+  assert.equal(res.ok, true, res.output);
+  assert.equal(res.code, 0);
+  assert.match(res.output, /stdin-eof/);
+  assert.doesNotMatch(res.output, /\(timeout: /);
 });

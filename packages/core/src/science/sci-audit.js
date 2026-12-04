@@ -13,7 +13,7 @@ const OUT_CAP = 50_000;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 
-function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS } = {}) {
+export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     const env = { ...process.env, PYTHONUTF8: '1' };
     // stdin is 'ignore' (immediately EOF): nothing here writes to child.stdin, and an open pipe makes a stdin-reading child block until the timeout.

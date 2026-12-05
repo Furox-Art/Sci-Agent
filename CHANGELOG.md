@@ -9,6 +9,11 @@ All notable changes to Sci-Agent. Versions follow the root `package.json`.
 - Report sample standard deviation as undefined for a single CSV observation. Retain a separate floating-point Welford replay implementation; disagreements are still reported rather than suppressed.
 - Add eight numerical regression tests covering cancellation, extreme scales, large offsets, invalid observations, sample variance, regression and large arrays.
 
+## 0.10.11 - 2026-12-05
+
+### Changed
+- Maintenance release: version metadata only (`package.json`, workspace manifests, lockfile, README). No behaviour change.
+
 ## 0.10.10 - 2026-11-27
 
 ### Changed

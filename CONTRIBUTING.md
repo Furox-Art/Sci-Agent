@@ -123,7 +123,7 @@ find before the push.
 ## Releasing
 
 Publishing is triggered only by a published GitHub Release whose tag is
-`v<version>`, for example `v0.10.10`. `.github/workflows/publish-npm.yml`
+`v<version>`, for example `v0.10.11`. `.github/workflows/publish-npm.yml`
 verifies that the tag matches the `package.json` version and that the package is
 named `sci-agent`, skips publication when that version already exists on the npm
 registry, runs the `tests` workflow, builds the tarball with

@@ -1,6 +1,6 @@
 {
   "name": "@sci/cli",
-  "version": "0.10.10",
+  "version": "0.10.11",
   "description": "Sci-Agent terminal interface",
   "type": "module",
   "bin": {

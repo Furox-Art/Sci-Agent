@@ -50,7 +50,7 @@ body:
     attributes:
       label: Version and registry
       description: Which artifact did you install, and from where? For a source checkout, give the commit.
-      placeholder: "npm 0.10.10, or main at <commit>"
+      placeholder: "npm 0.10.11, or main at <commit>"
     validations:
       required: true
 

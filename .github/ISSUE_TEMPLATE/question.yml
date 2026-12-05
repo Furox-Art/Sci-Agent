@@ -36,7 +36,7 @@ body:
     attributes:
       label: Version and entry point
       description: Which artifact did you install, and which command or REPL command are you calling?
-      placeholder: "npm 0.10.10, sci-agent --local ollama"
+      placeholder: "npm 0.10.11, sci-agent --local ollama"
     validations:
       required: true
 

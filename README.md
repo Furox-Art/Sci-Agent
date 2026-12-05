@@ -15,7 +15,7 @@ A model-agnostic scientific research and coding agent for the terminal. Sci-Agen
 
 ## Package
 
-Install from npm - version **0.10.10**:
+Install from npm - version **0.10.11**:
 
 ```bash
 npm install -g sci-agent

@@ -15,7 +15,6 @@ const BRIDGES = new Set([
   'axiomize_cli',
   'cds2_cli',
   'cds1_cli',
-  'cds_cli',
   'repocraft_cli',
   'nomosguard_cli',
   'sra_cli',

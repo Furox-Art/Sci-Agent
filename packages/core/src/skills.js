@@ -1,12 +1,25 @@
 // Load agent skills (SKILL.md) from GitHub and append them to the system prompt.
 // Source format: "github:owner/repository[/subdirectory]"
 
+// Trailing slashes are removed with an index scan instead of `/\/+$/`: that unanchored
+// repetition makes the engine retry every start position, which is quadratic on long
+// runs of slashes (js/polynomial-redos).
+const stripTrailingSlashes = (s) => {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end -= 1;
+  return s.slice(0, end);
+};
+
 export function parseSkillMd(text, source) {
   const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!m) return null;
   const meta = {};
   for (const line of m[1].split(/\r?\n/)) {
-    const kv = line.match(/^([\w-]+):\s*(.+)$/);
+    // `\s*` and `.+` both consumed whitespace, so the engine retried every split of a
+    // whitespace run (js/polynomial-redos). The value now starts with a non-whitespace
+    // character; a whitespace-only value still matches through the single non-line-
+    // terminator whitespace alternative, so the trimmed value is unchanged.
+    const kv = line.match(/^([\w-]+):\s*([^\s].*|[^\S\n\r\u2028\u2029])$/);
     if (kv) meta[kv[1].toLowerCase()] = kv[2].trim();
   }
   const body = m[2].trim();
@@ -15,7 +28,7 @@ export function parseSkillMd(text, source) {
 }
 
 export function githubSkillUrl(source) {
-  const s = source.replace(/^github:/, '').replace(/\/+$/, '');
+  const s = stripTrailingSlashes(source.replace(/^github:/, ''));
   const [owner, repo, ...rest] = s.split('/');
   if (!owner || !repo) throw new Error('github:user/repo expected');
   const sub = rest.length ? rest.join('/') + '/' : '';

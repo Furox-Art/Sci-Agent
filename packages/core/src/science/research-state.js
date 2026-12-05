@@ -9,6 +9,20 @@ const hash = s => createHash('sha256').update(s).digest('hex');
 const normalized = s => String(s).normalize('NFC').replace(/\s+/g, ' ').trim();
 const canonical = value => JSON.stringify(value, (_k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 const identity = s => String(s ?? '').trim().toLowerCase();
+// Linear-time equivalent of
+//   /^Test \d+: .*; partialCorrelation = [-+]?\d[^;]*; p = \d[^;]*; adjustedP = \d.*$/
+// The trailing `.*$` let the leading and trailing `.*` loops pump the same tail, so a
+// line repeating "; partialCorrelation = ..." many times was quadratic
+// (js/polynomial-redos). The head is matched first, then the remaining segment is
+// checked for line terminators, which accepts exactly the same lines: the greedy
+// leading `.*` picks the last head match, and any earlier match ends before it, so a
+// terminator after the last one is also after every earlier one.
+const CAUSAL_TEST_HEAD = /^Test \d+: .*; partialCorrelation = [-+]?\d[^;]*; p = \d[^;]*; adjustedP = \d/;
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
+const isCausalTestLine = line => {
+  const head = CAUSAL_TEST_HEAD.exec(line);
+  return head !== null && !LINE_TERMINATOR.test(line.slice(head[0].length));
+};
 export function distinctModels(a, b) {
   // Endpoint aliases or a new context alone do not establish model independence.
   return Boolean(identity(a) && identity(b) && identity(a) !== identity(b));
@@ -46,7 +60,7 @@ export class ResearchState {
       matchText = output.split('\n').filter(line => /^(standardUncertainty|variance|expandedUncertainty) = [-+]?\d/.test(line)).join('\n');
     }
     if (tool === 'research_causal_audit') {
-      matchText = output.split('\n').filter(line => /^(testedCount|uniqueTests) = \d+$/.test(line) || /^Test \d+: .*; partialCorrelation = [-+]?\d[^;]*; p = \d[^;]*; adjustedP = \d.*$/.test(line)).map(line => line.startsWith('Test ')?line.slice(line.lastIndexOf('; partialCorrelation = ')+2):line).join('\n');
+      matchText = output.split('\n').filter(line => /^(testedCount|uniqueTests) = \d+$/.test(line) || isCausalTestLine(line)).map(line => line.startsWith('Test ')?line.slice(line.lastIndexOf('; partialCorrelation = ')+2):line).join('\n');
     }
     if (tool === 'lit_search') {
       matchText = output.split('\n').filter(line => /^\s*DOI:\s*10\.\d{4,9}\//i.test(line)).join('\n');

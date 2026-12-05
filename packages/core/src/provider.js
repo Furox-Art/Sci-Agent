@@ -8,6 +8,15 @@ function parseArgs(raw) {
   }
 }
 
+// Trailing slashes are removed with an index scan instead of `/\/+$/`: that unanchored
+// repetition makes the engine retry every start position, which is quadratic on long
+// runs of slashes (js/polynomial-redos).
+const stripTrailingSlashes = (s) => {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end -= 1;
+  return s.slice(0, end);
+};
+
 /**
  * Provider for OpenAI-compatible /chat/completions endpoints.
  * Supports OpenAI-compatible servers such as vLLM, Ollama, HF TGI and LM Studio.
@@ -18,7 +27,7 @@ export class OpenAICompatProvider {
   constructor({ baseUrl, apiKey = '', model, name, temperature = 0.2, stream = true, fetchImpl = fetch } = {}) {
     if (!baseUrl) throw new Error('model.baseUrl required');
     if (!model && !name) throw new Error('model.name required');
-    this.baseUrl = String(baseUrl).replace(/\/+$/, '');
+    this.baseUrl = stripTrailingSlashes(String(baseUrl));
     this.apiKey = apiKey;
     this.model = model ?? name;
     this.temperature = temperature;

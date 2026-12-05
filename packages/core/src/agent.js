@@ -24,6 +24,16 @@ const stringifyArgs = (args) => {
   }
 };
 
+// Trailing claim punctuation is stripped with an index scan instead of
+// `/[.,;:]+$/`: that unanchored repetition makes the engine retry every start
+// position, which is quadratic on long runs of punctuation (js/polynomial-redos).
+const TRAILING_PUNCTUATION = '.,;:';
+const stripTrailingPunctuation = (s) => {
+  let end = s.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(s[end - 1])) end -= 1;
+  return s.slice(0, end);
+};
+
 // Maximum number of tool calls executed at the same time within one step. A model can
 // emit many tool calls in a single turn; each one may spawn child processes
 // (python/shell), which can exhaust CPU and memory on small machines. Bounding parallel
@@ -73,14 +83,20 @@ export function scanClaims(text) {
   const found = [];
   for (const { kind, re } of CLAIM_PATTERNS) {
     for (const m of s.matchAll(new RegExp(re.source, re.flags + 'g'))) {
-      const snippet = kind === 'literature' ? m[0].replace(/[.,;:]+$/, '') : m[0];
+      const snippet = kind === 'literature' ? stripTrailingPunctuation(m[0]) : m[0];
       if (!snippet) continue;
       found.push({ kind, snippet, start: m.index, end: m.index + snippet.length });
     }
   }
   // Explicit qualitative claims can be declared as CLAIM: exact source passage [E1].
-  for (const m of s.matchAll(/^CLAIM:\s*([^\n]+)$/gm)) {
-    const raw = m[1].replace(/\s*\[E\d+\]\s*$/, '').trim();
+  // `\s*` and `[^\n]+` both consumed whitespace, so the engine retried every split of a
+  // whitespace run (js/polynomial-redos). Requiring a non-whitespace first character
+  // keeps the same capture for every line that carries a passage; a whitespace-only
+  // tail produced no claim before either, because the trimmed passage stays empty.
+  for (const m of s.matchAll(/^CLAIM:\s*([^\s][^\n]*)/gm)) {
+    // The leading `\s*` is dropped: the evidence tag must still end the line, and the
+    // whitespace in front of it is removed by the trim below.
+    const raw = m[1].replace(/\[E\d+\]\s*$/, '').trim();
     if (raw) {
       const start = m.index + m[0].indexOf(raw);
       found.push({ kind: 'declared', snippet: raw, start, end: start + raw.length });

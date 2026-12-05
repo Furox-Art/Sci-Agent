@@ -1,0 +1,87 @@
+name: Question
+description: How to use, configure or interpret Sci-Agent
+title: ""
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For behaviour that contradicts the documentation, use the bug report
+        template instead — a question that turns out to be a defect is faster to
+        act on as a bug. For a suspected vulnerability, use the private advisory
+        route in SECURITY.md and do not open a public issue.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: What are you trying to do
+      description: Include the command or prompt you ran, the tool or dataset involved, and what you expected.
+      placeholder: |
+        I want `sci-agent --local ollama` to answer a one-shot prompt from a
+        source checkout, and I am not sure whether `--local-start` and
+        `--local-model` are required or which environment variables matter.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant command output or code
+      description: "`sci-agent --version`, `--help`, `/tools`, `/sandbox` and `/research` output is usually what is needed. Redact anything private, including API keys and tokens."
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and entry point
+      description: Which artifact did you install, and which command or REPL command are you calling?
+      placeholder: "npm 0.10.10, sci-agent --local ollama"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Which model provider or account mode
+      options:
+        - 'OpenAI-compatible API (SCI_AGENT_BASE_URL, SCI_AGENT_API_KEY, SCI_AGENT_MODEL)'
+        - 'Local runtime (--local ollama|lmstudio|llamacpp|vllm|custom)'
+        - 'ChatGPT account (--chatgpt)'
+        - 'GitHub Copilot account (--copilot)'
+        - 'OpenRouter (--openrouter)'
+        - 'Native Claude Code session (--claude)'
+        - 'Native Gemini / Antigravity session (--gemini)'
+        - 'Mock provider (SCI_AGENT_PROVIDER=mock)'
+        - 'Not sure'
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sandbox
+    attributes:
+      label: Does your question involve the optional local execution sandbox?
+      options:
+        - 'Yes — sandbox enabled on Linux or WSL2 with Bubblewrap'
+        - 'No — sandbox off (default)'
+        - 'Not sure'
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: "Operating system, Node.js version and Python version; add the Bubblewrap version and the model provider when they are involved."
+      placeholder: "Linux, Node 24.10.0, Python 3.12.4, OpenAI-compatible API"
+    validations:
+      required: true
+
+  - type: textarea
+    id: read
+    attributes:
+      label: What you have already read
+      description: README.md covers install, the quick start, model and account selection, the sandbox, the CLI reference, the tool catalog and the research protocol.
+      placeholder: "README.md, the 'Model and account selection' section"
+    validations:
+      required: false

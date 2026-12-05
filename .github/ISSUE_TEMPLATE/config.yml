@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Furox-Art/Sci-Agent/security/advisories/new
+    about: Private route for a suspected vulnerability. Do not open a public issue for one.
+  - name: Code of conduct report
+    url: https://github.com/Furox-Art/Sci-Agent/blob/main/CODE_OF_CONDUCT.md
+    about: Reporting in a public issue is not appropriate. Follow the private route described in the Code of Conduct instead.
+  - name: Before filing a bug
+    url: https://github.com/Furox-Art/Sci-Agent/blob/main/CONTRIBUTING.md
+    about: The install and test commands CI runs, the strict test gate and the 100.00% line-coverage floor.

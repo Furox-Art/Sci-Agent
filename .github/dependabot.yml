@@ -1,0 +1,32 @@
+# Version updates are disabled on purpose: every entry below sets
+# open-pull-requests-limit: 0, so Dependabot opens no pull requests.
+#
+# Ecosystems below match real manifests in this repository:
+#   npm             -> package.json, package-lock.json and the npm workspaces
+#                      packages/core and packages/cli, all resolved from "/"
+#   pip             -> requirements-test.txt
+#   github-actions  -> .github/workflows
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+    # The CodeQL action steps must all run the same version; mixing them
+    # fails with "Loaded a configuration file for version 'X', but running
+    # version 'Y'". Keep them in one Dependabot group.
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action*"

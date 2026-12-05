@@ -1,0 +1,96 @@
+name: Feature request
+description: Propose a CLI command, flag, tool, plugin, provider adapter or documentation change
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read CONTRIBUTING.md before proposing. The constraints that decide most
+        proposals are that every `.js` file under `packages/*/src` and
+        `packages/*/bin` must stay at 100.00% line coverage, the suite must never
+        report a skipped, cancelled or TODO test, `npm audit --omit=dev
+        --audit-level=high` must stay clean, and any command, flag or tool you
+        document in README.md has to exist. Say which of those your idea respects.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What cannot be done today
+      description: Describe the situation, not the solution. What research, tool, provider or terminal workflow can you not currently run?
+      placeholder: |
+        I cannot replay a numeric result from a saved research record without
+        re-running the whole session, because `reproduceEvidence` is not exposed
+        through any CLI flag or REPL command ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The interface you have in mind — a new subcommand, CLI flag, tool, plugin, configuration key or output field.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - 'Provider adapters and accounts (packages/core/src/provider.js, packages/core/src/auth/)'
+        - 'Tools, approval policy and workspace guards (packages/core/src/tools/)'
+        - 'Agent loop and grounding (packages/core/src/agent.js)'
+        - 'Research state and science tools (packages/core/src/science/)'
+        - 'EQ layer (packages/core/src/eq/)'
+        - 'Local execution sandbox (packages/core/src/sandbox/)'
+        - 'Plugins and skill sources (packages/core/src/plugins.js, packages/core/src/skills.js)'
+        - 'Local models (packages/core/src/local-models.js)'
+        - 'CLI and REPL (packages/cli/)'
+        - 'Tests or CI'
+        - 'Documentation accuracy'
+        - 'Packaging or release process'
+        - 'Performance'
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where-it-runs
+    attributes:
+      label: Where must it be tested
+      description: CI runs `npm test` on ubuntu-24.04 with Node 22 and Node 24 and Python 3.12, with Bubblewrap installed and `SCI_AGENT_REQUIRE_SANDBOX_TESTS=1`. Anything that cannot run there needs an opt-in that never skips.
+      options:
+        - 'Anywhere — covered by the suite in `test/`'
+        - 'Needs the Bubblewrap sandbox path'
+        - 'Needs a live model provider or account'
+        - 'Needs a local model runtime'
+        - 'Not sure'
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: How this keeps the repository's gates green
+      description: Tick what your change preserves. If none apply, say why the gate still holds.
+      options:
+        - label: New or changed behaviour is covered by tests in `test/`, so every shipped source file stays at 100.00% line coverage.
+        - label: The suite still reports no skipped, cancelled or TODO tests.
+        - label: '`npm audit --omit=dev --audit-level=high` stays clean.'
+        - label: README.md is updated in the same change, and every documented command, flag or tool exists.
+        - label: If a release is involved, `package.json` keeps the version the `v<version>` release tag will use.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+    validations:
+      required: false
+
+  - type: textarea
+    id: contribution
+    attributes:
+      label: Willing to implement it
+      description: No bot opens pull requests here; a human pull request is the way a change lands.
+    validations:
+      required: false

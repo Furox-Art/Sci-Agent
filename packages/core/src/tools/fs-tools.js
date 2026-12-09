@@ -34,9 +34,14 @@ async function openRegular(abs,flags=constants.O_RDONLY){
 export async function readSafeText(root,p){
   const abs=resolveSafe(root,p);
   const fh=await openRegular(abs);
-  try{return await fh.readFile('utf8');}finally{await fh.close();}
+  try{
+    const st=await fh.stat();
+    if(st.size>10_000_000)throw new Error(`File too large to read safely: ${p} (${st.size} bytes, max 10000000)`);
+    return await fh.readFile('utf8');
+  }finally{await fh.close();}
 }
 async function writeRegular(root,p,text){
+  if(typeof text!=='string')throw new Error('content must be a string');
   let abs=resolveSafe(root,p);
   await fs.mkdir(path.dirname(abs),{recursive:true});
   abs=resolveSafe(root,p);
@@ -122,6 +127,9 @@ export const edit_file = {
   },
   needsApproval: true,
   async execute({ path: p, oldText, newText, replaceAll = false }, { workspaceRoot }) {
+    if(typeof oldText!=='string')throw new Error('oldText must be a string');
+    if(typeof newText!=='string')throw new Error('newText must be a string');
+    if(typeof replaceAll!=='boolean')throw new Error('replaceAll must be a boolean');
     if (!oldText) throw new Error('oldText cannot be empty');
     const abs = resolveSafe(workspaceRoot, p);
     if (await isBinary(abs)) throw new Error(`binary file cannot be edited: ${p}`);

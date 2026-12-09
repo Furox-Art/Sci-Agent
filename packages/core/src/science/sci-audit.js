@@ -13,18 +13,34 @@ const OUT_CAP = 50_000;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 600_000;
 
-export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS } = {}) {
+function clampTimeoutMs(timeoutMs) {
+  const t = typeof timeoutMs === 'number' ? timeoutMs : NaN;
+  return Number.isFinite(t) && t > 0 ? Math.min(t, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
+}
+
+export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS, signal } = {}) {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ ok: false, output: 'exit code: ?\n(aborted)\n(no output)', code: -1 });
+      return;
+    }
     const env = { ...process.env, PYTHONUTF8: '1' };
     // stdin is 'ignore' (immediately EOF): nothing here writes to child.stdin, and an open pipe makes a stdin-reading child block until the timeout.
     const child = spawn(exe, args, { cwd, windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let done = false;
     let timedOut = false;
+    const onAbort = () => {
+      try {
+        child.kill();
+      } catch {}
+      finish({ ok: false, output: `exit code: ?\n(aborted)\n${out || '(no output)'}`, code: -1 });
+    };
     const finish = (r) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       try {
         child.stdin?.destroy();
         child.stdout?.destroy();
@@ -38,6 +54,7 @@ export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS } = {}
         child.kill();
       } catch {}
     }, timeout);
+    signal?.addEventListener('abort', onAbort, { once: true });
     const grab = (d) => {
       if (out.length < OUT_CAP) out += d.toString('utf8');
     };
@@ -70,22 +87,23 @@ export const plan_audit = {
   },
   needsApproval: true,
   parallel: true,
-  async execute({ args = [], timeoutMs = DEFAULT_TIMEOUT_MS }, { workspaceRoot }) {
+  async execute({ args = [], timeoutMs = DEFAULT_TIMEOUT_MS }, { workspaceRoot, signal }) {
     const py = resolvePython();
     if (!py) {
       return 'Error: Python not found. Python 3.10+ is required for plan-auditor; install it or provide the path via the SCI_AGENT_PYTHON environment variable.';
     }
-    const timeout = Math.min(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
+    const timeout = clampTimeoutMs(timeoutMs);
     // Path 1: console script in the Python scripts/bin directory (not PATH-dependent)
     const exe = findPythonScript(py, 'plan-auditor');
     if (exe) {
-      const res = await runProcess(exe, args, { cwd: workspaceRoot, timeout });
+      const res = await runProcess(exe, args, { cwd: workspaceRoot, timeout, signal });
       return res.output;
     }
     // Path 2: module attempt (python -m supervisor.cli — the package's real entry point)
     const res = await runProcess(py, ['-X', 'utf8', '-m', 'supervisor.cli', ...args], {
       cwd: workspaceRoot,
       timeout,
+      signal,
     });
     if (!res.ok && /No module named/.test(res.output)) {
       return `Error: 'plan-auditor' not found. Install: pip install plan-auditor\n${res.output}`;

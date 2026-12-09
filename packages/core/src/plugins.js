@@ -2,7 +2,7 @@ import { python_eval, csv_stats } from './science/sci-tools.js';
 import { sciExtraTools } from './science/sci-extra.js';
 import { stats_calc, matrix_ops } from './science/sci-data.js';
 import { molar_mass } from './science/sci-chem.js';
-import { sciFuroxTools } from './science/sci-furox.js';
+import { sciFuroxTools } from './science/sci-agent.js';
 import { lit_search, lit_verify, lit_quote, lit_fulltext, lit_cite_graph, lit_data_code } from './science/sci-lit.js';
 import {
   lit_audit,

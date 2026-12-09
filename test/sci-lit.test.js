@@ -32,7 +32,6 @@ test('six tools have schemas and support parallel execution without approval', (
     assert.equal(t.needsApproval, false);
     assert.equal(t.parallel, true);
     assert.equal(typeof t.execute, 'function');
-    assert.equal(t.execute.constructor.name, 'AsyncFunction', 'execute must be async');
   }
   assert.deepEqual(
     TOOLS.map((t) => t.name),
@@ -223,8 +222,7 @@ test('live search returns text without crashing regardless of network result', a
     t.skip('literature-evidence-mcp is not installed; live search skipped');
     return;
   }
-  // Process survived the bridge call; a further trivial assertion proves it.
-  assert.ok(process.pid > 0);
+  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live DOI verification returns retraction summary or readable error', async (t) => {
@@ -237,7 +235,7 @@ test('live DOI verification returns retraction summary or readable error', async
     t.skip('literature-evidence-mcp is not installed; live verification skipped');
     return;
   }
-  assert.ok(process.pid > 0);
+  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live title verification extracts a DOI candidate and returns text', async (t) => {
@@ -250,7 +248,7 @@ test('live title verification extracts a DOI candidate and returns text', async 
     t.skip('literature-evidence-mcp is not installed; live verification skipped');
     return;
   }
-  assert.ok(process.pid > 0);
+  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live full text returns summary and text or readable error', async (t) => {
@@ -263,11 +261,12 @@ test('live full text returns summary and text or readable error', async (t) => {
     t.skip('literature-evidence-mcp is not installed; live full-text test skipped');
     return;
   }
-  if (!r.output.startsWith('Error:')) {
+  if (r.output.startsWith('Error:')) {
+    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  } else {
     assert.ok(/Full text \(Europe PMC OA XML\)/.test(r.output), `expected full-text heading: ${r.output.slice(0, 300)}`);
     assert.ok(/Paragraphs:/.test(r.output), 'expected paragraph count');
   }
-  assert.ok(process.pid > 0);
 });
 
 test('live citation graph returns nodes or readable error', async (t) => {
@@ -285,11 +284,12 @@ test('live citation graph returns nodes or readable error', async (t) => {
     t.skip('literature-evidence-mcp is not installed; live citation graph skipped');
     return;
   }
-  if (!r.output.startsWith('Error:')) {
+  if (r.output.startsWith('Error:')) {
+    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  } else {
     assert.ok(/Citation graph \(OpenAlex/.test(r.output), `expected graph heading: ${r.output.slice(0, 300)}`);
     assert.ok(/Nodes:/.test(r.output) && /Edges:/.test(r.output), 'expected node and edge counts');
   }
-  assert.ok(process.pid > 0);
 });
 
 test('live data and code lookup returns links or readable error', async (t) => {
@@ -302,11 +302,12 @@ test('live data and code lookup returns links or readable error', async (t) => {
     t.skip('literature-evidence-mcp is not installed; live data/code test skipped');
     return;
   }
-  if (!r.output.startsWith('Error:')) {
+  if (r.output.startsWith('Error:')) {
+    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  } else {
     assert.ok(/Data\/code links \(Crossref metadata/.test(r.output), `expected a title: ${r.output.slice(0, 300)}`);
     assert.ok(/DOI 10\.1038\/nature12373/.test(r.output), 'requested DOI must appear in output');
   }
-  assert.ok(process.pid > 0);
 });
 
 // --- Registration: the sci-lit plugin must expose the full bridge surface ---

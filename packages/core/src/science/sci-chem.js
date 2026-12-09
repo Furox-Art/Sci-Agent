@@ -57,9 +57,18 @@ function readCount(src, i, off) {
  * the end of the string. openIdx is the zero-based opening '(' position
  * within src, or -1 at the top level).
  */
-function parseSegment(src, i, openIdx, off) {
+function parseSegment(src, i, openIdx, off, depth = 0) {
+  if (depth > 100) {
+    throw new Error(`Formula nesting too deep (position ${off + i + 1})`);
+  }
   const counts = new Map();
-  const add = (sym, n) => counts.set(sym, (counts.get(sym) ?? 0) + n);
+  const add = (sym, n) => {
+    const total = (counts.get(sym) ?? 0) + n;
+    if (!Number.isSafeInteger(total)) {
+      throw new Error(`Count overflow for element '${sym}': ${total}`);
+    }
+    counts.set(sym, total);
+  };
   while (i < src.length) {
     const ch = src[i];
     if (ch === ')') {
@@ -69,7 +78,7 @@ function parseSegment(src, i, openIdx, off) {
       return { counts, end: i };
     }
     if (ch === '(') {
-      const inner = parseSegment(src, i + 1, i, off);
+      const inner = parseSegment(src, i + 1, i, off, depth + 1);
       if (inner.counts.size === 0) {
         throw new Error(`Empty parenthesis group (position ${off + i + 1})`);
       }
@@ -131,8 +140,15 @@ function parseFormula(formula) {
   const total = new Map();
   for (let p = 0; p < parsed.length; p++) {
     const eff = p === 0 ? parsed[0].coef : parsed[p].coef * parsed[0].coef;
+    if (!Number.isSafeInteger(eff)) {
+      throw new Error(`Count overflow in hydrate coefficient: ${eff}`);
+    }
     for (const [sym, n] of parsed[p].counts) {
-      total.set(sym, (total.get(sym) ?? 0) + n * eff);
+      const next = (total.get(sym) ?? 0) + n * eff;
+      if (!Number.isSafeInteger(next)) {
+        throw new Error(`Count overflow for element '${sym}': ${next}`);
+      }
+      total.set(sym, next);
     }
   }
   return total;
@@ -168,6 +184,7 @@ export const molar_mass = {
       total += m;
       lines.push(`${sym} ×${n} = ${fmt(m)}`);
     }
+    if (!Number.isFinite(total)) throw new Error('Molar mass overflow: result is not finite');
     return `${formula.trim()} molar mass: ${fmt(total)} g/mol\n${lines.join('\n')}`;
   },
 };

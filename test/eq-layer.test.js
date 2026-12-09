@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { MockProvider, runAgentLoop } from '@sci/core';
 import { buildSteering } from '../packages/core/src/eq/eq-layer.js';
+import { resolvePython } from '../packages/core/src/science/pybridge.js';
 
 // Minimal mock registry for runAgentLoop: only schemas() is used.
 const fakeRegistry = { schemas: () => [] };
@@ -60,7 +62,14 @@ test('buildSteering returns string or null without throwing', async () => {
       { role: 'user', content: 'devam et' },
     ],
   });
-  if (r === null) return; // paket yoksa sessiz null kabul edilir
+  if (r === null) {
+    // Null is only acceptable when the eq-layer package really is absent;
+    // with the package installed, an always-null buildSteering is a failure.
+    const py = resolvePython();
+    const probe = py ? spawnSync(py, ['-I', '-c', 'import eq_layer'], { timeout: 30000 }) : { status: 1 };
+    assert.notEqual(probe.status, 0, 'buildSteering returned null although eq-layer is installed');
+    return;
+  }
   assert.equal(typeof r.steering, 'string');
   assert.ok(r.steering.length > 0);
   assert.equal(typeof r.source, 'string');

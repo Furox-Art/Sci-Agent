@@ -17,7 +17,7 @@ import {
   lit_stats_check, lit_doi_normalize, lit_pdf_provenance, lit_bm25_rank,
 } from '../packages/core/src/science/sci-lit-extra.js';
 import { plan_audit } from '../packages/core/src/science/sci-audit.js';
-import { scientific_compute, axiomize_cli, eq_route } from '../packages/core/src/science/sci-furox.js';
+import { scientific_compute, axiomize_cli, eq_route } from '../packages/core/src/science/sci-agent.js';
 
 const require = createRequire(import.meta.url);
 const cp = require('node:child_process');
@@ -410,7 +410,7 @@ test('axiomize_cli runs the console script found next to the interpreter', async
 });
 
 test('cli tools without a console script use the python -m module fallback', async () => {
-  const { cds2_cli } = await import('../packages/core/src/science/sci-furox.js');
+  const { cds2_cli } = await import('../packages/core/src/science/sci-agent.js');
   const restore = patchSpawn(() => fakeChild({ data: 'module output' }));
   try {
     const out = await cds2_cli.execute({ args: ['capabilities'] }, { workspaceRoot: '.' });

@@ -173,6 +173,8 @@ def parse_scope(text: str) -> tuple[str, str]:
 
 
 def split_command(command: str) -> list[str]:
+    if '"' not in command and "'" not in command and re.search(r"[A-Za-z]:\\", command):
+        command = command.replace("\\", "/")
     try:
         parts = shlex.split(command, posix=True)
     except ValueError as exc:
@@ -432,6 +434,16 @@ def cmd_export(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _nonnegative_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid integer value: {value!r}") from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError(f"--limit/--timeout must be non-negative: {value!r}")
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -466,13 +478,13 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", parents=[common], help="run every check fail-closed")
     verify.add_argument("--record", action="store_true", help="append proof events")
     verify.add_argument("--dry-run", action="store_true", help="print planned work, run nothing")
-    verify.add_argument("--timeout", type=int, default=120)
+    verify.add_argument("--timeout", type=_nonnegative_int, default=120)
     verify.set_defaults(func=cmd_verify)
 
     preflight = sub.add_parser("preflight", parents=[common], help="load applicable rules")
     preflight.add_argument("--text", default="")
     preflight.add_argument("--scope", default=None)
-    preflight.add_argument("--limit", type=int, default=20)
+    preflight.add_argument("--limit", type=_nonnegative_int, default=20)
     preflight.add_argument("--allow-unverified", action="store_true")
     preflight.set_defaults(func=cmd_preflight)
 
@@ -498,6 +510,9 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except LedgerError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        print(f"error: malformed ledger data: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)

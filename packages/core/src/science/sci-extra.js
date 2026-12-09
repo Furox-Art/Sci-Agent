@@ -286,8 +286,8 @@ export const unit_convert = {
   needsApproval: false,
   parallel: true,
   async execute({ value, from, to }) {
-    const v = Number(value);
-    if (!Number.isFinite(v)) throw new Error('A valid numeric value is required (value)');
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('A valid numeric value is required (value)');
+    const v = value;
     const a = lookupUnit(from);
     const b = lookupUnit(to);
     if (a.cat !== b.cat) {
@@ -299,6 +299,7 @@ export const unit_convert = {
     } else {
       out = (v * UNIT_TABLES[a.cat].units[a.unit]) / UNIT_TABLES[b.cat].units[b.unit];
     }
+    if (!Number.isFinite(out)) throw new Error('Conversion result is not finite (overflow)');
     return `${trimNum(v, 10)} ${a.raw} = ${trimNum(out, 10)} ${b.raw}`;
   },
 };

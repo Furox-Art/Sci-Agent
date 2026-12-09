@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { resolvePython } from './pybridge.js';
 
@@ -848,7 +848,7 @@ export const lit_pdf_provenance = {
   needsApproval: false,
   parallel: true,
   async execute({ pdf_path, pdf_base64, page_number, quote } = {}, ctx = {}) {
-    const page = Math.floor(Number(page_number));
+    const page = typeof page_number === 'number' && Number.isInteger(page_number) ? page_number : NaN;
     if (!Number.isFinite(page) || page < 1 || page > 1000) {
       return 'Error: page_number must be an integer from 1 to 1000.';
     }
@@ -865,11 +865,12 @@ export const lit_pdf_provenance = {
       if (/[*?]/.test(p)) return 'Error: invalid PDF path (wildcards are not allowed).';
       let buf;
       try {
+        const st = await stat(p);
+        if (st.size > 5_000_000) return 'Error: PDF file too large (max 5 MB).';
         buf = await readFile(p);
       } catch (e) {
         return `Error: could not read the PDF file (${e.message}).`;
       }
-      if (buf.length > 5_000_000) return 'Error: PDF file too large (max 5 MB).';
       b64 = buf.toString('base64');
     }
     if (!b64) throw new Error('pdf_path or pdf_base64 required (the caller-supplied PDF to audit)');

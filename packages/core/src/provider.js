@@ -1,11 +1,82 @@
+// JSON.parse silently keeps the last duplicate key; tool arguments that
+// repeat a key are therefore degraded to the _raw sentinel instead of
+// executing a silently rewritten object. Assumes well-formed JSON (the
+// caller only invokes this after JSON.parse succeeded).
+function hasDuplicateJsonKeys(raw) {
+  let dup = false;
+  let i = 0;
+  const skipWs = () => {
+    while (i < raw.length && ' \t\r\n'.includes(raw[i])) i++;
+  };
+  const parseString = () => {
+    let j = i + 1;
+    while (j < raw.length) {
+      if (raw[j] === '\\') j += 2;
+      else if (raw[j] === '"') break;
+      else j++;
+    }
+    const tok = raw.slice(i, j + 1);
+    i = j + 1;
+    try { return JSON.parse(tok); } catch { return tok; }
+  };
+  const skipValue = () => {
+    skipWs();
+    const ch = raw[i];
+    if (ch === '{') {
+      i++;
+      const keys = new Set();
+      let first = true;
+      for (;;) {
+        skipWs();
+        if (i >= raw.length) break;
+        if (raw[i] === '}') {
+          i++;
+          break;
+        }
+        if (!first) i++;
+        first = false;
+        skipWs();
+        const key = parseString();
+        if (keys.has(key)) dup = true;
+        keys.add(key);
+        skipWs();
+        i++;
+        skipValue();
+      }
+    } else if (ch === '[') {
+      i++;
+      let first = true;
+      for (;;) {
+        skipWs();
+        if (i >= raw.length) break;
+        if (raw[i] === ']') {
+          i++;
+          break;
+        }
+        if (!first) i++;
+        first = false;
+        skipValue();
+      }
+    } else if (ch === '"') {
+      parseString();
+    } else {
+      while (i < raw.length && !',[\\]}\t\r\n '.includes(raw[i])) i++;
+    }
+  };
+  skipValue();
+  return dup;
+}
+
 function parseArgs(raw) {
   if (raw == null) return {};
   if (typeof raw === 'object') return raw;
+  let parsed;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch {
     return { _raw: String(raw) };
   }
+  return hasDuplicateJsonKeys(String(raw)) ? { _raw: String(raw) } : parsed;
 }
 
 // Trailing slashes are removed with an index scan instead of `/\/+$/`: that unanchored

@@ -2,6 +2,8 @@ import { lessonGate, captureGroundingLesson } from './science/lesson-bridge.js';
 import { saveResearch } from './science/research-memory.js';
 import { routeTools } from './science/tool-routing.js';
 import { ResearchState } from './science/research-state.js';
+import { DEFAULT_CONFIG } from './config.js';
+import { getPlugin } from './plugins.js';
 /**
  * Agent loop: calls the model, executes tool calls, and returns their results.
  * Streaming events are emitted through onEvent: reasoning | text | tool_call | tool_result | error
@@ -98,7 +100,7 @@ export function scanClaims(text) {
     // whitespace in front of it is removed by the trim below.
     const raw = m[1].replace(/\[E\d+\]\s*$/, '').trim();
     if (raw) {
-      const start = m.index + m[0].indexOf(raw);
+      const start = m.index + m[0].indexOf(raw, m[0].length - m[1].length);
       found.push({ kind: 'declared', snippet: raw, start, end: start + raw.length });
     }
   }
@@ -385,5 +387,8 @@ export function buildSystemPrompt(cfg) {
     `Workspace root: ${cfg.agent.workspaceRoot}`,
     `System: ${os}, date: ${new Date().toISOString().slice(0, 10)}`,
     'Rules: briefly explain before changing files; keep commands within the workspace; never invent — check files first; follow existing code style; respond in English.',
+    ...(cfg.plugins ?? DEFAULT_CONFIG.plugins)
+      .map((name) => getPlugin(name)?.systemPrompt)
+      .filter(Boolean),
   ].join('\n');
 }

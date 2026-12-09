@@ -20,7 +20,11 @@ export function parseSkillMd(text, source) {
     // character; a whitespace-only value still matches through the single non-line-
     // terminator whitespace alternative, so the trimmed value is unchanged.
     const kv = line.match(/^([\w-]+):\s*([^\s].*|[^\S\n\r\u2028\u2029])$/);
-    if (kv) meta[kv[1].toLowerCase()] = kv[2].trim();
+    if (kv) {
+      const key = kv[1].toLowerCase();
+      if (Object.hasOwn(meta, key)) throw new Error(`Duplicate frontmatter key: ${key}`);
+      meta[key] = kv[2].trim();
+    }
   }
   const body = m[2].trim();
   if (!meta.name) return null;
@@ -30,7 +34,11 @@ export function parseSkillMd(text, source) {
 export function githubSkillUrl(source) {
   const s = stripTrailingSlashes(source.replace(/^github:/, ''));
   const [owner, repo, ...rest] = s.split('/');
-  if (!owner || !repo) throw new Error('github:user/repo expected');
+  const segment = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+  if (!owner || !repo || !segment.test(owner) || !segment.test(repo)) throw new Error('github:user/repo expected');
+  for (const part of rest) {
+    if (!segment.test(part)) throw new Error('github:user/repo expected');
+  }
   const sub = rest.length ? rest.join('/') + '/' : '';
   return `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${sub}SKILL.md`;
 }

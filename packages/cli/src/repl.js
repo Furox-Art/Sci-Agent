@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import path from 'node:path';
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, lstatSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, createProvider, createRegistry, runAgentLoop, buildSystemPrompt, groupTools, fetchSkill, listPlugins, getPlugin, saveResearch, getResearch, searchResearch, lessonGate, sandboxEnabled, probeSandbox } from '../../core/src/index.js';
 import { buildSteering } from '../../core/src/eq/eq-layer.js';
@@ -10,6 +10,22 @@ const cyan = (s) => `\x1b[36m${s}\x1b[0m`;
 const red = (s) => `\x1b[31m${s}\x1b[0m`;
 const bold = (s) => `\x1b[1m${s}\x1b[0m`;
 const trunc = (s, n = 400) => (String(s).length > n ? `${String(s).slice(0, n)}…` : String(s));
+
+export function assertNotSymlink(p) {
+  const st = lstatSync(p, { throwIfNoEntry: false });
+  if (st?.isSymbolicLink()) throw new Error(`refusing symlinked path: ${p}`);
+}
+
+export function persistSkillSources(cfile, sources) {
+  let cur = {};
+  try {
+    cur = JSON.parse(readFileSync(cfile, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  cur.skills = { sources };
+  writeFileSync(cfile, JSON.stringify(cur, null, 2));
+}
 
 const HELP = [
   'Commands:',
@@ -54,6 +70,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   let loadedMsgs = 0;
   try {
     if(connection)throw new Error('Separate ephemeral connected-provider chat');
+    assertNotSymlink(sessionsDir);
     const sorted = readdirSync(sessionsDir)
       .filter((f) => f.endsWith('.json'))
       .map((f) => {
@@ -77,14 +94,17 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   const saveHistory = () => {
     if(connection)return;
     try {
+      assertNotSymlink(sessionsDir);
       mkdirSync(sessionsDir, { recursive: true });
       if (sessionFile) {
+        assertNotSymlink(sessionFile);
         writeFileSync(
           sessionFile,
           JSON.stringify({ id: path.basename(sessionFile, '.json'), title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
         );
       } else {
         const fresh = path.join(sessionsDir, 'default.json');
+        assertNotSymlink(fresh);
         writeFileSync(
           fresh,
           JSON.stringify({ id: 'default', title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
@@ -469,12 +489,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           cfg.skills = cfg.skills ?? { sources: [] };
           if (!cfg.skills.sources.includes(source)) cfg.skills.sources.push(source);
           const cfile = path.join(cfg.agent.workspaceRoot, 'sci-agent.config.json');
-          let cur = {};
-          try {
-            cur = JSON.parse(readFileSync(cfile, 'utf8'));
-          } catch {}
-          cur.skills = { sources: cfg.skills.sources };
-          writeFileSync(cfile, JSON.stringify(cur, null, 2));
+          persistSkillSources(cfile, cfg.skills.sources);
           console.log(`${cyan('✓ Skill added')}: ${sk.name} ${dim(`(${source})`)}`);
         } catch (e) {
           console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));

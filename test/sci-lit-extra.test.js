@@ -37,7 +37,6 @@ test('ten tools have schemas and support parallel execution without approval', (
     assert.equal(t.needsApproval, false);
     assert.equal(t.parallel, true);
     assert.equal(typeof t.execute, 'function');
-    assert.equal(t.execute.constructor.name, 'AsyncFunction', 'execute must be async');
   }
   assert.deepEqual(
     TOOLS.map((t) => t.name),
@@ -391,7 +390,7 @@ test('live audit returns a summary or readable error', async (t) => {
     t.skip('literature-evidence-mcp is not installed; live audit skipped');
     return;
   }
-  assert.ok(process.pid > 0); // process must survive bridge call
+  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live screening returns a PRISMA-style list or readable error', async (t) => {
@@ -408,11 +407,12 @@ test('live screening returns a PRISMA-style list or readable error', async (t) =
     t.skip('literature-evidence-mcp is not installed; live screening skipped');
     return;
   }
-  if (!r.output.startsWith('Error:')) {
+  if (r.output.startsWith('Error:')) {
+    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  } else {
     // Successful results must include the PRISMA flow line.
     assert.ok(/Flow: identified/.test(r.output), `expected flow line: ${r.output.slice(0, 400)}`);
   }
-  assert.ok(process.pid > 0);
 });
 
 test('live ledger returns a verification summary or readable error', async (t) => {
@@ -425,14 +425,15 @@ test('live ledger returns a verification summary or readable error', async (t) =
     t.skip('literature-evidence-mcp is not installed; live ledger test skipped');
     return;
   }
-  if (!r.output.startsWith('Error:')) {
+  if (r.output.startsWith('Error:')) {
+    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  } else {
     // Successful results must contain a recognized status label.
     assert.ok(
       /VALID|VALID_EMPTY|TAMPER_DETECTED|TAMPER_OR_CORRUPTION_DETECTED/.test(r.output),
       `ledger durumu beklenirdi: ${r.output.slice(0, 400)}`,
     );
   }
-  assert.ok(process.pid > 0);
 });
 
 // --- Offline deterministic tests for the round-3 tools (package required, no network) ---

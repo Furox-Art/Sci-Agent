@@ -12,18 +12,34 @@ import { buildSteering } from '../eq/eq-layer.js';
 
 const OUT_CAP = 50_000;
 
-function runProcess(exe, args, { cwd, timeout = 120_000 } = {}) {
+function clampTimeoutMs(timeoutMs) {
+  const t = typeof timeoutMs === 'number' ? timeoutMs : NaN;
+  return Number.isFinite(t) && t > 0 ? Math.min(t, 600_000) : 120_000;
+}
+
+function runProcess(exe, args, { cwd, timeout = 120_000, signal } = {}) {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ ok: false, output: 'exit code: ?\n(aborted)\n(no output)', code: -1 });
+      return;
+    }
     // stdin is 'ignore' (immediately EOF): nothing in this module ever writes to
     // child.stdin, and an open pipe makes any stdin-reading child block until the timeout.
     const child = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let done = false;
     let timedOut = false;
+    const onAbort = () => {
+      try {
+        child.kill();
+      } catch {}
+      finish({ ok: false, output: `exit code: ?\n(aborted)\n${out || '(no output)'}`, code: -1 });
+    };
     const finish = (r) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       try {
         child.stdin?.destroy();
         child.stdout?.destroy();
@@ -37,6 +53,7 @@ function runProcess(exe, args, { cwd, timeout = 120_000 } = {}) {
         child.kill();
       } catch {}
     }, timeout);
+    signal?.addEventListener('abort', onAbort, { once: true });
     const grab = (d) => {
       if (out.length < OUT_CAP) out += d.toString('utf8');
     };
@@ -80,8 +97,8 @@ export const scientific_compute = {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,kind:'python',code:PRELUDE+'\n'+code,timeoutMs,signal});
     const py = resolvePython();
     if (!py) return 'Error: Python not found. Install it or provide the path via SCI_AGENT_PYTHON.';
-    const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
-    const res = await runProcess(py, ['-I', '-X', 'utf8', '-c', `${PRELUDE}\n${code}`], { cwd: workspaceRoot, timeout });
+    const timeout = clampTimeoutMs(timeoutMs);
+    const res = await runProcess(py, ['-I', '-X', 'utf8', '-c', `${PRELUDE}\n${code}`], { cwd: workspaceRoot, timeout, signal });
     return res.output;
   },
 };
@@ -100,18 +117,18 @@ function cliTool({ name, script, moduleName, installHint, description }) {
     },
     needsApproval: true,
     parallel: true,
-    async execute({ args = [], timeoutMs = 120_000 }, { workspaceRoot }) {
+    async execute({ args = [], timeoutMs = 120_000 }, { workspaceRoot, signal }) {
       const py = resolvePython();
       if (!py) return `Error: Python not found. ${installHint}`;
-      const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
+      const timeout = clampTimeoutMs(timeoutMs);
       const exe = findPythonScript(py, script);
       if (exe) {
-        const res = await runProcess(exe, args, { cwd: workspaceRoot, timeout });
+        const res = await runProcess(exe, args, { cwd: workspaceRoot, timeout, signal });
         return res.output;
       }
       // If the console script is missing, try the module entry (python -m <mod>)
       const mod = moduleName ?? script.replaceAll('-', '_');
-      const res = await runProcess(py, ['-X', 'utf8', '-m', mod, ...args], { cwd: workspaceRoot, timeout });
+      const res = await runProcess(py, ['-X', 'utf8', '-m', mod, ...args], { cwd: workspaceRoot, timeout, signal });
       return res.ok || !res.output.includes('No module named')
         ? res.output
         : `Error: '${script}' not found. ${installHint}\n${res.output}`;

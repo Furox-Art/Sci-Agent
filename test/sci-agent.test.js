@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DEFAULT_CONFIG, createRegistry } from '@sci/core';
 import { resolvePython } from '../packages/core/src/science/pybridge.js';
-import { sra_cli, polyguard_cli, polyglot_cli } from '../packages/core/src/science/sci-furox.js';
+import { sra_cli, polyguard_cli, polyglot_cli } from '../packages/core/src/science/sci-agent.js';
 
 const pyExe = resolvePython();
 const hasPython = pyExe && spawnSync(pyExe, ['-I', '-c', 'print(1)'], { timeout: 15000 }).status === 0;
@@ -31,6 +31,7 @@ test('scientific_compute reports installed packages and computes a result', { sk
   const s = await r.invoke('scientific_compute', { code: 'print(round(6*7, 3)); print(__import__("numpy").__version__.split(".")[0])' });
   assert.ok(s.ok, s.output);
   assert.match(s.output, /LOADED PACKAGES: /);
+  assert.match(s.output, /LOADED PACKAGES:.*numpy/);
   assert.match(s.output, /42/);
 });
 
@@ -39,6 +40,7 @@ test('axiomize_cli lists capabilities', { skip: hasAxiomize ? false : 'axiomize 
   const r = makeRegistry(root);
   const s = await r.invoke('axiomize_cli', { args: ['capabilities'] });
   assert.ok(s.ok || /usage|command/i.test(s.output), s.output.slice(0, 400));
+  assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
   assert.ok(s.output.trim().length > 20);
 });
 
@@ -47,6 +49,7 @@ test('cds2_cli info subcommand works', { skip: hasCds2 ? false : 'cds2 is not in
   const r = makeRegistry(root);
   const s = await r.invoke('cds2_cli', { args: ['info'] });
   assert.ok(s.ok || /usage|info/i.test(s.output), s.output.slice(0, 400));
+  assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
 });
 
 test('python_eval resolves Python independently of PATH', { skip: hasPython ? false : 'Python is not installed' }, async () => {
@@ -64,7 +67,8 @@ test('sra_cli --help usage verir', async (t) => {
     approve: async () => true,
   });
   const s = await r.invoke('sra_cli', { args: ['--help'] });
-  assert.ok(s.output.trim().length > 20, s.output.slice(0, 200));
+  assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
+  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
 });
 
 test('polyguard_cli --help usage verir', async (t) => {
@@ -74,7 +78,8 @@ test('polyguard_cli --help usage verir', async (t) => {
     approve: async () => true,
   });
   const s = await r.invoke('polyguard_cli', { args: ['--help'] });
-  assert.ok(s.output.trim().length > 20, s.output.slice(0, 200));
+  assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
+  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
 });
 
 test('polyglot_cli --help usage verir', async (t) => {
@@ -84,7 +89,8 @@ test('polyglot_cli --help usage verir', async (t) => {
     approve: async () => true,
   });
   const s = await r.invoke('polyglot_cli', { args: ['--help'] });
-  assert.ok(s.output.trim().length > 20, s.output.slice(0, 200));
+  assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
+  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
 });
 
 test('scientific_compute gives the child an immediately-EOF stdin (real Python sys.stdin.read exits 0)', { skip: hasPython ? false : 'Python is not installed' }, async () => {

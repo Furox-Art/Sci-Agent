@@ -113,9 +113,8 @@ function asMatrix(m, label) {
       throw new Error(`${label}: size limit exceeded, at most ${MAX_MATRIX}x${MAX_MATRIX}`);
     }
     return row.map((v) => {
-      const n = Number(v);
-      if (!Number.isFinite(n)) throw new Error(`${label}: non-numeric value (row ${i + 1})`);
-      return n;
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${label}: non-numeric value (row ${i + 1})`);
+      return v;
     });
   });
   const w = rows[0].length;

@@ -3,6 +3,10 @@
 // headless inference, or forwarding native-agent output into the evidence gate.
 import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import { Readable, Writable } from 'node:stream';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const CLIENT_VERSION = JSON.parse(readFileSync(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8')).version;
 
 const need=(x,message)=>{if(!x)throw new Error(message);};
 const A=methods.agent,C=methods.client;
@@ -68,7 +72,7 @@ export class NativeAcpSession{
   async initialize(cwd){
     need(!this.#closed&&!this.#sessionId,'ACP session already initialized or closed');
     const timeout=()=>({cancellationSignal:AbortSignal.timeout(30000),stopWaitingOnCancel:true});
-    const init=await this.#connection.agent.request(A.initialize,{protocolVersion:PROTOCOL_VERSION,clientCapabilities:{fs:{readTextFile:false,writeTextFile:false},terminal:false},clientInfo:{name:'sci-agent',title:'Sci-Agent',version:'0.10.7'}},timeout());
+    const init=await this.#connection.agent.request(A.initialize,{protocolVersion:PROTOCOL_VERSION,clientCapabilities:{fs:{readTextFile:false,writeTextFile:false},terminal:false},clientInfo:{name:'sci-agent',title:'Sci-Agent',version:CLIENT_VERSION}},timeout());
     need(init.protocolVersion===PROTOCOL_VERSION,'Unsupported ACP protocol version');
     let session;
     try{session=await this.#connection.agent.request(A.session.new,{cwd,mcpServers:[]},timeout());}

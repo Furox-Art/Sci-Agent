@@ -78,7 +78,7 @@ export class CopilotProvider {
   }
 }
 export async function createCopilotConnection(){
-  let sdk;try{sdk=await import('@microsoft/copilot-sdk');}catch{throw new Error('Optional Microsoft Copilot SDK unavailable. Use Node 20.19+ or 22.12+ and npm ci (including optional dependencies).');}
+  let sdk;try{sdk=await import('@microsoft/copilot-sdk');}catch{throw new Error('Optional Microsoft Copilot SDK unavailable. Use Node 20.19+ or 22.12+ and install it into the same npm root as Sci-Agent: npm install -g @microsoft/copilot-sdk@2.0.3 (or npm install @microsoft/copilot-sdk@2.0.3 in the Sci-Agent installation directory).');}
   // A neutral working directory avoids repository config discovery. Reuse only
   // the official CLI's normal credential store, never read or export its tokens.
   const workspace=await mkdtemp(path.join(tmpdir(),'sciagent-copilot-'));

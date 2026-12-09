@@ -7,6 +7,11 @@ import { resolvePython } from './pybridge.js';
 
 /** Scientific tool pack: model-agnostic, locally running computation tools. */
 
+function clampTimeoutMs(timeoutMs) {
+  const t = typeof timeoutMs === 'number' ? timeoutMs : NaN;
+  return Number.isFinite(t) && t > 0 ? Math.min(t, 600_000) : 120_000;
+}
+
 export const python_eval = {
   name: 'python_eval',
   description:
@@ -23,7 +28,7 @@ export const python_eval = {
   async execute({ code, timeoutMs = 120_000 }, { workspaceRoot, cfg, signal }) {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,kind:'python',code,timeoutMs,signal});
     if(signal?.aborted)return 'exit code: ?\n(aborted)\n(no output)';
-    const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
+    const timeout = clampTimeoutMs(timeoutMs);
     const exe = resolvePython();
     if (!exe) return 'Error: Python not found. Install it or provide the path via SCI_AGENT_PYTHON.';
     return await new Promise((resolve) => {

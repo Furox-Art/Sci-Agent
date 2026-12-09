@@ -4,6 +4,11 @@ import { resolveSafe } from './fs-tools.js';
 
 const OUT_CAP = 50_000;
 
+function clampTimeoutMs(timeoutMs) {
+  const t = typeof timeoutMs === 'number' ? timeoutMs : NaN;
+  return Number.isFinite(t) && t > 0 ? Math.min(t, 600_000) : 120_000;
+}
+
 export const run_command = {
   name: 'run_command',
   description: 'Runs a shell command in the workspace and returns its output. Requires approval.',
@@ -21,7 +26,7 @@ export const run_command = {
     if(sandboxEnabled(cfg))return sandboxOutput({workspaceRoot,cwd,kind:'shell',code:command,timeoutMs,signal});
     if(signal?.aborted)return 'exit code: ?\n(aborted)\n(no output)';
     const absCwd = resolveSafe(workspaceRoot, cwd);
-    const timeout = Math.min(Number(timeoutMs) || 120_000, 600_000);
+    const timeout = clampTimeoutMs(timeoutMs);
     return await new Promise((resolve) => {
       // Timeout is handled here (not via spawn's `timeout` option): when a spawn fails
       // the stdio pipes would otherwise keep the event loop alive until the timer fires.

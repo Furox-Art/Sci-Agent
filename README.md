@@ -26,7 +26,7 @@ See [sci-agent on npm](https://www.npmjs.com/package/sci-agent). Runtime depende
 
 ## Releasing
 
-To publish a new version, update `package.json`, commit it, and create a GitHub release tagged `v<version>` (for example `v0.10.9`). The `publish-npm.yml` workflow verifies that the tag matches the package version, runs the test suite, builds the tarball and publishes it to npm with provenance via OIDC trusted publishing. No npm token is stored in the repository. Only a published GitHub Release triggers publication; already-published versions are detected using registry metadata. CI tests the checked-out source and installs the locally built tarball for its package smoke test, never downloading Sci-Agent from the npm registry.
+To publish a new version, update `package.json`, the workspace manifests (`packages/core/package.json`, `packages/cli/package.json`), the lockfile (`package-lock.json`) and the version mentions in this README to the same version, commit it, and create a GitHub release tagged `v<version>` (for example `v0.10.11`). A prerelease tag publishes with the npm `next` dist-tag; a regular release publishes as `latest`. The `publish-npm.yml` workflow verifies that the tag matches the package version, runs the test suite, builds the tarball and publishes it to npm with provenance via OIDC trusted publishing. No npm token is stored in the repository. Only a published GitHub Release triggers publication; already-published versions are detected using registry metadata. CI tests the checked-out source and installs the locally built tarball for its package smoke test, never downloading Sci-Agent from the npm registry.
 
 ## Quick start
 
@@ -61,8 +61,10 @@ sci-agent/
 ├── packages/
 │   ├── core/        # Provider adapters, tools, approval policy, research state and agent loop
 │   └── cli/         # Terminal interface and local account/runtime selection
+├── scripts/         # Strict test gate, CI sandbox setup, setup and package build scripts
 ├── examples/        # Sample CSV datasets
-└── test/            # Automated Node.js regression tests
+├── test/            # Automated Node.js regression tests
+└── docs/            # Assets and the public-release checklist
 ```
 
 - **Model-independent:** OpenAI-compatible APIs and local servers, with optional account adapters.
@@ -158,7 +160,7 @@ Inference is restricted to the documented OpenAI models and Responses endpoints.
 
 ### GitHub Copilot
 
-The optional [official SDK](https://github.com/microsoft/copilot-sdk) (`@microsoft/copilot-sdk` 2.0.3) uses a signed-in user of the official Copilot CLI. It is **not** installed by default because it is large; install it yourself with `npm install -g @microsoft/copilot-sdk@2.0.3` only if you use Copilot. Then authenticate using the [official instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
+The optional [official SDK](https://github.com/microsoft/copilot-sdk) (`@microsoft/copilot-sdk` 2.0.3) uses a signed-in user of the official Copilot CLI. It is **not** installed by default because it is large; install it yourself into the same npm root as Sci-Agent (`npm install -g @microsoft/copilot-sdk@2.0.3`, or `npm install @microsoft/copilot-sdk@2.0.3` in the Sci-Agent installation directory) only if you use Copilot; a global install under a different npm prefix will not be found. Then authenticate using the [official instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
 
 ```bash
 sci-agent auth copilot login
@@ -298,7 +300,7 @@ The default registry contains **53 tools** (18 core and 35 plugin tools) in seve
 | `write_file` | Yes | Create or overwrite files |
 | `edit_file` | Yes | Edit matching text |
 | `run_command` | Yes | Run shell commands |
-| `task` | No* | Run a fresh-context sub-agent |
+| `task` | No | Run a fresh-context sub-agent |
 | `research_hypothesis` | No | Register and assess hypotheses |
 | `research_causal` | No | DAG backdoor and adjustment-set analysis |
 | `research_causal_audit` | No | Candidate DAG compatibility and robustness |
@@ -346,7 +348,7 @@ The default registry contains **53 tools** (18 core and 35 plugin tools) in seve
 | `polyglot_cli` | Yes | Multilingual Python transpilation |
 | `eq_route` | No | Intent and response routing |
 
-*The registry groups these as File & code, AI agents, Scientific computation, Scientific package bridges, Literature (evidence chain), Plan verification and Research methodology.*
+The registry groups these tools as File & code, AI agents, Scientific computation, Scientific package bridges, Literature (evidence chain), Plan verification and Research methodology.
 
 ## Scientific research protocol
 
@@ -492,7 +494,7 @@ python3.12 -m venv .venv-test
 export SCI_AGENT_PYTHON="$PWD/.venv-test/bin/python"
 npm ci
 npm test
-npm audit --omit=dev
+npm audit --omit=dev --audit-level=high
 node -e "import('./packages/core/src/index.js').then(m => console.log(m.createRegistry({cfg:m.DEFAULT_CONFIG}).tools.length))"
 ```
 

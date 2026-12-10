@@ -51,7 +51,27 @@ export function loadConfig(cwd = process.cwd()) {
       throw new Error(`Could not read config file (${file}): ${e.message}`);
     }
   }
+  if (!fileCfg || typeof fileCfg !== 'object' || Array.isArray(fileCfg)) {
+    throw new Error(`Invalid config file (${file}): top level must be a JSON object`);
+  }
   const cfg = deepMerge(structuredClone(DEFAULT_CONFIG), fileCfg);
+  const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!plain(cfg.model)) throw new Error(`Invalid config (${file}): model must be an object`);
+  if (!plain(cfg.agent)) throw new Error(`Invalid config (${file}): agent must be an object`);
+  if (typeof cfg.agent.workspaceRoot !== 'string' || !cfg.agent.workspaceRoot.trim()) {
+    throw new Error(`Invalid config (${file}): agent.workspaceRoot must be a non-empty string`);
+  }
+  if (!Array.isArray(cfg.plugins) || !cfg.plugins.every((p) => typeof p === 'string')) {
+    throw new Error(`Invalid config (${file}): plugins must be an array of strings`);
+  }
+  for (const key of ['provider', 'baseUrl', 'apiKey', 'name']) {
+    if (typeof cfg.model[key] !== 'string') {
+      throw new Error(`Invalid config (${file}): model.${key} must be a string`);
+    }
+  }
+  if (typeof cfg.model.temperature !== 'number' || !Number.isFinite(cfg.model.temperature)) {
+    throw new Error(`Invalid config (${file}): model.temperature must be a finite number`);
+  }
   const m = cfg.model;
   if (process.env.SCI_AGENT_PROVIDER) m.provider = process.env.SCI_AGENT_PROVIDER;
   if (process.env.SCI_AGENT_BASE_URL) m.baseUrl = process.env.SCI_AGENT_BASE_URL;

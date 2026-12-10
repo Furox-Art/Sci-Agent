@@ -3,6 +3,7 @@ import {realpath,stat} from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import {NativeAcpSession,acpStream,terminalText} from './acp-client.js';
+import {resolveExecutable} from '../../core/src/science/pybridge.js';
 import {question} from './chatgpt-cli.js';
 
 const DOCS={
@@ -35,10 +36,12 @@ function requireTty(){
 async function runNative(kind,action,cwd){
   requireTty();
   const {command,args}=nativeLaunchSpec(kind,action);
+  const executable=resolveExecutable(command);
+  if(!executable)throw new Error('Install the official '+command+' CLI and ensure its executable is on PATH: '+DOCS[kind]);
   // No shell, no captured authentication output, no credential inspection,
   // no changes to the official executable or authentication methods.
   await new Promise((resolve,reject)=>{
-    const proc=spawn(command,args,{cwd,stdio:'inherit',shell:false,windowsHide:false});
+    const proc=spawn(executable,args,{cwd,stdio:'inherit',shell:false,windowsHide:false});
     // Let the native program handle terminal Ctrl+C instead of terminating
     // Sci-Agent while it is still running.
     const onSigint=()=>{};
@@ -73,7 +76,9 @@ async function chooseNativeModel(session,ask){
 export async function launchGemini(argv){
   requireTty();const cwd=await nativeWorkspace(argv);await consent('gemini',cwd);
   const {command,args}=nativeLaunchSpec('gemini');
-  const proc=spawn(command,args,{cwd,stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true});
+  const executable=resolveExecutable(command);
+  if(!executable)throw new Error('Install official Antigravity CLI with ACP support: '+DOCS.gemini);
+  const proc=spawn(executable,args,{cwd,stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true});
   // Native agent logs can contain sensitive data. Drain stderr without forwarding it.
   proc.stderr.resume();proc.stdin.on('error',()=>{});
   let spawnError;

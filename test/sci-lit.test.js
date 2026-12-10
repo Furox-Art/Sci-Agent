@@ -222,7 +222,7 @@ test('live search returns text without crashing regardless of network result', a
     t.skip('literature-evidence-mcp is not installed; live search skipped');
     return;
   }
-  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  assert.ok(!r.output.startsWith('Error:') || (/could not reach the literature provider/.test(r.output) && !/unknown op/i.test(r.output)), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live DOI verification returns retraction summary or readable error', async (t) => {
@@ -235,7 +235,7 @@ test('live DOI verification returns retraction summary or readable error', async
     t.skip('literature-evidence-mcp is not installed; live verification skipped');
     return;
   }
-  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  assert.ok(!r.output.startsWith('Error:') || (/could not reach the literature provider/.test(r.output) && !/unknown op/i.test(r.output)), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live title verification extracts a DOI candidate and returns text', async (t) => {
@@ -248,7 +248,7 @@ test('live title verification extracts a DOI candidate and returns text', async 
     t.skip('literature-evidence-mcp is not installed; live verification skipped');
     return;
   }
-  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  assert.ok(!r.output.startsWith('Error:') || (/could not reach the literature provider/.test(r.output) && !/unknown op/i.test(r.output)), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live full text returns summary and text or readable error', async (t) => {
@@ -262,7 +262,8 @@ test('live full text returns summary and text or readable error', async (t) => {
     return;
   }
   if (r.output.startsWith('Error:')) {
-    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.match(r.output, /could not reach the literature provider/, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.doesNotMatch(r.output, /unknown op/i);
   } else {
     assert.ok(/Full text \(Europe PMC OA XML\)/.test(r.output), `expected full-text heading: ${r.output.slice(0, 300)}`);
     assert.ok(/Paragraphs:/.test(r.output), 'expected paragraph count');
@@ -285,7 +286,8 @@ test('live citation graph returns nodes or readable error', async (t) => {
     return;
   }
   if (r.output.startsWith('Error:')) {
-    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.match(r.output, /could not reach the literature provider/, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.doesNotMatch(r.output, /unknown op/i);
   } else {
     assert.ok(/Citation graph \(OpenAlex/.test(r.output), `expected graph heading: ${r.output.slice(0, 300)}`);
     assert.ok(/Nodes:/.test(r.output) && /Edges:/.test(r.output), 'expected node and edge counts');
@@ -303,7 +305,8 @@ test('live data and code lookup returns links or readable error', async (t) => {
     return;
   }
   if (r.output.startsWith('Error:')) {
-    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.match(r.output, /could not reach the literature provider/, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.doesNotMatch(r.output, /unknown op/i);
   } else {
     assert.ok(/Data\/code links \(Crossref metadata/.test(r.output), `expected a title: ${r.output.slice(0, 300)}`);
     assert.ok(/DOI 10\.1038\/nature12373/.test(r.output), 'requested DOI must appear in output');

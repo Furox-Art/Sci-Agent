@@ -283,10 +283,9 @@ test('lit_ledger resolves relative paths under workspaceRoot', async (t) => {
     return;
   }
   // With the package installed, a missing file returns VALID_EMPTY deterministically.
-  if (!r.output.startsWith('Error:')) {
-    assert.ok(/VALID_EMPTY/.test(r.output), `VALID_EMPTY beklenirdi: ${r.output}`);
-    assert.ok(r.output.includes('missing-ledger.jsonl'), 'resolved path must appear in output');
-  }
+  assert.ok(!r.output.startsWith('Error:'), `deterministic VALID_EMPTY expected, got error: ${r.output.slice(0, 300)}`);
+  assert.ok(/VALID_EMPTY/.test(r.output), `VALID_EMPTY beklenirdi: ${r.output}`);
+  assert.ok(r.output.includes('missing-ledger.jsonl'), 'resolved path must appear in output');
 });
 
 // --- Offline deterministic tests: need the package but no network ---
@@ -390,7 +389,7 @@ test('live audit returns a summary or readable error', async (t) => {
     t.skip('literature-evidence-mcp is not installed; live audit skipped');
     return;
   }
-  assert.ok(!r.output.startsWith('Error:') || /network|timeout|timed out|unavailable|rate limit|temporarily/i.test(r.output), `unexpected bridge error: ${r.output.slice(0, 300)}`);
+  assert.ok(!r.output.startsWith('Error:') || (/could not reach the literature provider/.test(r.output) && !/unknown op/i.test(r.output)), `unexpected bridge error: ${r.output.slice(0, 300)}`);
 });
 
 test('live screening returns a PRISMA-style list or readable error', async (t) => {
@@ -408,7 +407,8 @@ test('live screening returns a PRISMA-style list or readable error', async (t) =
     return;
   }
   if (r.output.startsWith('Error:')) {
-    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.match(r.output, /could not reach the literature provider/, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.doesNotMatch(r.output, /unknown op/i);
   } else {
     // Successful results must include the PRISMA flow line.
     assert.ok(/Flow: identified/.test(r.output), `expected flow line: ${r.output.slice(0, 400)}`);
@@ -426,7 +426,8 @@ test('live ledger returns a verification summary or readable error', async (t) =
     return;
   }
   if (r.output.startsWith('Error:')) {
-    assert.match(r.output, /network|timeout|timed out|unavailable|rate limit|temporarily/i, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.match(r.output, /could not reach the literature provider/, `unexpected bridge error: ${r.output.slice(0, 300)}`);
+    assert.doesNotMatch(r.output, /unknown op/i);
   } else {
     // Successful results must contain a recognized status label.
     assert.ok(

@@ -55,7 +55,7 @@ export const task = {
     };
     const res = await runAgentLoop({
       provider: childProvider, registry: childRegistry, messages: childMessages,
-      maxSteps: Math.min(Number(ctx.maxSteps) || 15, 15), onEvent: relay, signal,
+      maxSteps: Math.min((typeof ctx.maxSteps === 'number' && Number.isFinite(ctx.maxSteps)) ? ctx.maxSteps : 15, 15), onEvent: relay, signal,
       grounding: !review, requireIndependentReview: false, researchHooks: false,
       systemExtra: review ? 'Eligible tool output carries [Evidence ID: E<number>]. Cite those IDs in the JSON evidence array.' : undefined,
     });

@@ -39,6 +39,18 @@ guarantee is made.
   and does not defend against a compromised logged-in user or device.
 - Research evidence links and independent numerical replay are methodological
   checks, not guarantees of scientific truth, data privacy or regulatory compliance.
+- Shipped entry points are in scope: CLI mode dispatch (auth/native/local/
+  connected-provider modes in `packages/cli`), the REPL session/config
+  writers, `/skills add` network fetch + config write, the automatic
+  eq-layer subprocess run before each REPL turn (no per-tool approval), and
+  the external CLI bridges that spawn installed console scripts
+  (`axiomize`, `cds2`, `plan-auditor`, literature-evidence-mcp). Bare-name
+  spawns resolve absolute PATH entries excluding the workspace directory,
+  and `python -m` fallbacks run isolated (`-I`); reports of workspace-
+  planted executables or modules shadowing official binaries are in scope.
+- REPL session and skill-source writes refuse symlink/hardlink targets and
+  write via temp + rename; reports of writes escaping the workspace through
+  linked session/config files are in scope.
 
 See [PRIVACY.md](PRIVACY.md) for local data and provider transmission details,
 and [docs/public-release-checklist.md](docs/public-release-checklist.md) for

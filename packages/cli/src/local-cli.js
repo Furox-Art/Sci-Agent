@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { LocalModels, LOCAL_RUNTIMES } from '../../core/src/index.js';
+import { resolveExecutable } from '../../core/src/science/pybridge.js';
 import { question, clean } from './chatgpt-cli.js';
 
 const hints={
@@ -52,7 +53,9 @@ async function connect(options){
      // Only explicit user request may start an installed runtime. No install, pull or cloud login.
      const env={...process.env,OLLAMA_HOST:'127.0.0.1:11434',OLLAMA_NO_CLOUD:'1'};
      delete env.OLLAMA_API_KEY;
-     child=spawn('ollama',['serve'],{shell:false,stdio:'ignore',env,windowsHide:true});
+     const ollamaExe=resolveExecutable('ollama');
+     if(!ollamaExe)throw Error(hints.ollama);
+     child=spawn(ollamaExe,['serve'],{shell:false,stdio:'ignore',env,windowsHide:true});
      await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',()=>reject(Error(hints.ollama)));});
      started=true;
      for(let i=0;i<30;i++){

@@ -111,23 +111,56 @@ test('run_command abort on a fake win32 platform uses taskkill and finishes imme
 
 test('run_command falls back to child.kill and poll-exit when process.kill throws', async (t) => {
   const root = await tmpRoot(t, 'sciagent-shell2-');
+  const pidFile = path.join(root, 'child.pid');
+  // Record the SHELL pid ($$): the fallback child.kill targets the shell.
+  const recordPid = `echo $$ > ${pidFile}; node -e "setTimeout(()=>{},5000)"`;
   const originalKill = process.kill;
   process.kill = () => { throw new Error('EPERM'); };
+  let out;
   try {
     const ac = new AbortController();
-    const pending = run_command.execute({ command: nodeSleep(400), timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });
-    setTimeout(() => ac.abort(), 50);
-    const out = await pending;
-    assert.match(out, /exit code: \?\n\(aborted\)/);
+    const pending = run_command.execute({ command: recordPid, timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });
+    setTimeout(() => ac.abort(), 150);
+    out = await pending;
   } finally {
     process.kill = originalKill;
+  }
+  assert.match(out, /exit code: \?\n\(aborted\)/);
+  if (process.platform !== 'win32') {
+    // The fallback must have actually killed the child, not just finished.
+    const pid = Number(await fs.readFile(pidFile, 'utf8'));
+    let alive = true;
+    for (let i = 0; i < 40 && alive; i++) {
+      try { process.kill(pid, 0); } catch { alive = false; break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (alive) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+    assert.equal(alive, false, `fallback should have killed child pid ${pid}`);
   }
 });
 
 test('run_command reports a timeout when the command tree is killed', async (t) => {
   const root = await tmpRoot(t, 'sciagent-shell3-');
+  const started = Date.now();
   const out = await run_command.execute({ command: nodeSleep(800), timeoutMs: 80 }, { workspaceRoot: root });
   assert.match(out, /\(timeout: 80 ms\)/);
+  assert.ok(Date.now() - started < 600, 'timeout must settle promptly, not at natural exit');
+});
+
+test('run_command timeout kills grandchildren, not just the shell', async (t) => {
+  if (process.platform === 'win32') { t.skip('grandchild-tree probe is POSIX-shaped'); return; }
+  const root = await tmpRoot(t, 'sciagent-shell4-');
+  const marker = path.join(root, 'grandchild.txt');
+  const parentScript = path.join(root, 'parent.cjs');
+  await fs.writeFile(parentScript, `const {spawn}=require('child_process');spawn(process.execPath,['-e','setTimeout(()=>require("fs").writeFileSync(${JSON.stringify(marker)},"x"),500)'],{stdio:'ignore'});setTimeout(()=>{},5000)`);
+  const started = Date.now();
+  const out = await run_command.execute({ command: `node ${parentScript}`, timeoutMs: 150 }, { workspaceRoot: root });
+  assert.match(out, /\(timeout: 150 ms\)/);
+  assert.ok(Date.now() - started < 2000, 'timeout must settle promptly');
+  await new Promise((r) => setTimeout(r, 800));
+  let markerExists = true;
+  try { await fs.stat(marker); } catch { markerExists = false; }
+  assert.equal(markerExists, false, 'grandchild survived the timeout kill-tree');
 });
 
 test('python_eval aborts via the fake win32 taskkill branch', async (t) => {
@@ -149,21 +182,41 @@ test('python_eval falls back to child.kill when group signalling fails', async (
   const root = await tmpRoot(t, 'sciagent-py2-');
   const originalKill = process.kill;
   process.kill = () => { throw new Error('EPERM'); };
+  let out;
   try {
     const ac = new AbortController();
-    const pending = python_eval.execute({ code: 'import time; time.sleep(0.4)', timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });
-    setTimeout(() => ac.abort(), 50);
-    const out = await pending;
-    assert.match(out, /\(aborted\)/);
+    const code = "import os, time; open('child.pid','w').write(str(os.getpid())); time.sleep(5)";
+    const pending = python_eval.execute({ code, timeoutMs: 60000 }, { workspaceRoot: root, signal: ac.signal });
+    // Abort only after the interpreter has actually started (pid file).
+    (async () => {
+      for (let i = 0; i < 400; i++) {
+        try { await fs.stat(path.join(root, 'child.pid')); break; } catch { await new Promise((r) => setTimeout(r, 50)); }
+      }
+      ac.abort();
+    })();
+    out = await pending;
   } finally {
     process.kill = originalKill;
+  }
+  assert.match(out, /\(aborted\)/);
+  if (process.platform !== 'win32') {
+    const pid = Number(await fs.readFile(path.join(root, 'child.pid'), 'utf8'));
+    let alive = true;
+    for (let i = 0; i < 40 && alive; i++) {
+      try { process.kill(pid, 0); } catch { alive = false; break; }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (alive) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+    assert.equal(alive, false, `fallback should have killed python pid ${pid}`);
   }
 });
 
 test('python_eval timeout kills a sleeping interpreter', async (t) => {
   const root = await tmpRoot(t, 'sciagent-py3-');
+  const started = Date.now();
   const out = await python_eval.execute({ code: 'import time; time.sleep(0.6)', timeoutMs: 60 }, { workspaceRoot: root });
   assert.match(out, /\(timeout: 60 ms\)/);
+  assert.ok(Date.now() - started < 500, 'timeout must settle promptly, not at natural exit');
 });
 
 test('csv_stats reports a requested column that does not exist', async (t) => {

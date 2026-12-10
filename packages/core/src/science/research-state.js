@@ -35,7 +35,7 @@ function includesLiteral(output, quote) {
   while (at >= 0) {
     const before = s[at - 1], after = s[at + q.length];
     const numericContinuation = /\d$/.test(q) && ((/[.,]/.test(after ?? '') && /\d/.test(s[at + q.length + 1] ?? '')) || /^[eE][+-]?\d/.test(s.slice(at + q.length)));
-    const numericPrefix = /^\d/.test(q) && (/[+-]/.test(before ?? '') || (/[.,]/.test(before ?? '') && /\d/.test(s[at - 2] ?? '')));
+    const numericPrefix = (/^\d/.test(q) && (/[+-]/.test(before ?? '') || (/[.,]/.test(before ?? '') && /\d/.test(s[at - 2] ?? '')))) || (/^\.\d/.test(q) && /\d/.test(before ?? ''));
     if (!numericContinuation && !numericPrefix && !(isWord(q[0]) && isWord(before)) && !(isWord(q.at(-1)) && isWord(after))) return true;
     at = s.indexOf(q, at + 1);
   }

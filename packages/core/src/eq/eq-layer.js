@@ -92,6 +92,7 @@ function runProcess(cmd, args, input) {
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
+      if (stdout.length > 1_000_000) finish(null);
     });
     child.stderr.on('data', () => {});
     child.on('error', () => finish(null));

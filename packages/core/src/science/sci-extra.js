@@ -57,6 +57,7 @@ function tokenizeMath(src) {
       const text = src.slice(i, j);
       const value = Number(text);
       if (Number.isNaN(value)) throw new Error(`Invalid number: '${text}' (position ${i + 1})`);
+      if (!Number.isFinite(value)) throw new Error(`Number literal out of range: '${text}' (position ${i + 1})`);
       tokens.push({ type: 'num', value, text, pos: i });
       i = j;
       continue;
@@ -297,7 +298,7 @@ export const unit_convert = {
     if (a.cat === TEMP_CAT) {
       out = TEMP_FROM_C[b.unit](TEMP_TO_C[a.unit](v));
     } else {
-      out = (v * UNIT_TABLES[a.cat].units[a.unit]) / UNIT_TABLES[b.cat].units[b.unit];
+      out = v * (UNIT_TABLES[a.cat].units[a.unit] / UNIT_TABLES[b.cat].units[b.unit]);
     }
     if (!Number.isFinite(out)) throw new Error('Conversion result is not finite (overflow)');
     return `${trimNum(v, 10)} ${a.raw} = ${trimNum(out, 10)} ${b.raw}`;

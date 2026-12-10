@@ -47,7 +47,26 @@ export async function fetchSkill(source, fetchImpl = fetch) {
   if (!source.startsWith('github:')) throw new Error(`Invalid skill source: ${source} ("github:user/repo" expected)`);
   const res = await fetchImpl(githubSkillUrl(source), { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`Could not fetch SKILL.md (${res.status}): ${githubSkillUrl(source)}`);
-  const parsed = parseSkillMd(await res.text(), source);
+  const declared = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > 2_000_000) throw new Error('SKILL.md too large to fetch safely');
+  const reader = res.body?.getReader?.();
+  let text;
+  if (reader) {
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > 2_000_000) throw new Error('SKILL.md too large to fetch safely');
+      chunks.push(value);
+    }
+    text = new TextDecoder().decode(Buffer.concat(chunks.map((c) => Buffer.from(c))));
+  } else {
+    text = await res.text();
+    if (text.length > 2_000_000) throw new Error('SKILL.md too large to fetch safely');
+  }
+  const parsed = parseSkillMd(text, source);
   if (!parsed) throw new Error('Could not parse SKILL.md (missing name field)');
   return parsed;
 }

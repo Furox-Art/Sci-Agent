@@ -1,4 +1,6 @@
 Upstream Furox-Art/lesson-gate, commit d947fa8d6b71fe19f11b493d885cf65958a2d6a5 (MIT),
 with local hardening patches (2026-12-09): malformed ledger events surface as clean
 errors instead of tracebacks, --limit/--timeout reject negative values, and
-split_command preserves unquoted Windows paths.
+split_command preserves unquoted Windows paths. Further patch (2026-12-10):
+deeply nested ledger JSON surfaces as a clean LedgerError instead of a
+RecursionError traceback.

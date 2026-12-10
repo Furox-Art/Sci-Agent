@@ -96,7 +96,7 @@ export function experimentDesign({ arms, participants, seed, outcome, hypothesis
       return (lo+hi)/2;
     }
     assert(alpha>=1e-6&&power<=0.999999,'Power approximation is bounded away from extreme tails');
-    const perArm=Math.ceil(2*((quantile(1-alpha/2)+quantile(power))/standardizedEffect)**2);
+    const perArm=Math.max(1,Math.ceil(2*((quantile(1-alpha/2)+quantile(power))/standardizedEffect)**2));
     assert(Number.isSafeInteger(perArm)&&Number.isSafeInteger(2*perArm),'Required sample too large');
     planning={perArm,total:2*perArm,adequate:arms.every(a=>counts[a]>=perArm),method:'two-sided equal-allocation normal approximation; continuous outcome, common variance, independent observations, no attrition'};
   }

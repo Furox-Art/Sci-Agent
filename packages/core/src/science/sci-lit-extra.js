@@ -245,7 +245,12 @@ function gentle(errorText) {
 }
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
-const clampLimit = (v, dflt = 8) => Math.min(20, Math.max(1, Math.floor(Number(v) || dflt)));
+const numOr = (v, dflt) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return dflt;
+};
+const clampLimit = (v, dflt = 8) => Math.min(20, Math.max(1, Math.floor(numOr(v, dflt))));
 
 // Unreachable today: no tool in this module (or elsewhere — it is not
 // exported) calls this helper, so no test can exercise its body. Kept as-is;
@@ -986,7 +991,7 @@ export const lit_bm25_rank = {
         return 'Error: total candidate text exceeds the 8 MB limit.';
       }
     }
-    const k = Math.min(50, Math.max(1, Math.floor(Number(top_k) || 10)));
+    const k = Math.min(50, Math.max(1, Math.floor(numOr(top_k, 10))));
     const r = await runBridge('rank', { query: q, documents, top_k: k });
     if (!r.ok) return gentle(r.error);
     if (r.data?.status === 'OPTIONAL_BM25_NOT_INSTALLED') {

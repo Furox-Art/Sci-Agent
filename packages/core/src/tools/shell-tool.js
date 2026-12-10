@@ -1,4 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
+import path from 'node:path';
+
+const TASKKILL = process.platform === 'win32'
+  ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+  : 'taskkill';
 import { sandboxEnabled, sandboxOutput } from '../sandbox/local.js';
 import { resolveSafe } from './fs-tools.js';
 
@@ -43,7 +48,7 @@ export const run_command = {
       const killTree = () => {
         try {
           if (process.platform === 'win32') {
-            if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+            if (child.pid) spawnSync(TASKKILL, ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
           } else {
             try {
               process.kill(-child.pid, 'SIGKILL');

@@ -36,10 +36,12 @@ export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS, signa
       } catch {}
       finish({ ok: false, output: `exit code: ?\n(aborted)\n${out || '(no output)'}`, code: -1 });
     };
+    let killTimer;
     const finish = (r) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
       try {
         child.stdin?.destroy();
@@ -53,6 +55,14 @@ export function runProcess(exe, args, { cwd, timeout = DEFAULT_TIMEOUT_MS, signa
       try {
         child.kill();
       } catch {}
+      // A child ignoring SIGTERM must not hang the caller forever:
+      // escalate to SIGKILL and settle even if 'close' never fires.
+      killTimer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        finish({ ok: false, output: `exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`, code: -1 });
+      }, 1000);
     }, timeout);
     signal?.addEventListener('abort', onAbort, { once: true });
     const grab = (d) => {
@@ -100,7 +110,7 @@ export const plan_audit = {
       return res.output;
     }
     // Path 2: module attempt (python -m supervisor.cli — the package's real entry point)
-    const res = await runProcess(py, ['-X', 'utf8', '-m', 'supervisor.cli', ...args], {
+    const res = await runProcess(py, ['-I', '-X', 'utf8', '-m', 'supervisor.cli', ...args], {
       cwd: workspaceRoot,
       timeout,
       signal,

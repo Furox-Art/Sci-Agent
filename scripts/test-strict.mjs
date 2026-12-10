@@ -40,7 +40,7 @@ const walk = (dir, out) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(p, out);
-    else if (entry.name.endsWith('.js')) out.push(p);
+    else if (entry.name.endsWith('.js') || entry.name.endsWith('.mjs')) out.push(p);
   }
   return out;
 };
@@ -58,7 +58,7 @@ for (const file of expected) {
   expectedByBase.set(base, (expectedByBase.get(base) ?? []).concat(file));
 }
 const rowsByBase = new Map();
-for (const match of (result.stdout ?? '').matchAll(/^#\s+([\w.-]+\.js)\s+\|\s+([\d.]+)\s+\|/gm)) {
+for (const match of (result.stdout ?? '').matchAll(/^#\s+([\w.-]+\.(?:js|mjs))\s+\|\s+([\d.]+)\s+\|/gm)) {
   const base = match[1];
   rowsByBase.set(base, (rowsByBase.get(base) ?? []).concat(Number(match[2])));
 }

@@ -34,9 +34,18 @@ export function semanticConflicts(assertions, research) {
     const a=rows[i],b=rows[j];
     if(a.subject!==b.subject||a.object!==b.object||a.context!==b.context)continue;
     let reason;
-    if(a.relation===b.relation&&a.negated!==b.negated&&!a.quantity&&!b.quantity)reason='opposite_polarity';
+    const eqPair=(r)=>r==='equals'||r==='is';
+    const disjointQ=()=>{
+      const tol=1e-12*Math.max(Math.abs(a.quantity.min),Math.abs(a.quantity.max),Math.abs(b.quantity.min),Math.abs(b.quantity.max),Number.MIN_VALUE);
+      return a.quantity.max+tol<b.quantity.min||b.quantity.max+tol<a.quantity.min;
+    };
+    if(a.relation===b.relation&&a.negated!==b.negated&&!(a.quantity&&b.quantity))reason='opposite_polarity';
+    else if(a.relation===b.relation&&a.negated!==b.negated&&a.quantity&&b.quantity){
+      if(a.quantity.dimension!==b.quantity.dimension){incomparable.push({a:a.id,b:b.id,reason:'incompatible_units'});continue;}
+      if(!disjointQ())reason='opposite_polarity';
+    }
     else if(!a.negated&&!b.negated&&direction.has(a.relation)&&direction.has(b.relation)&&a.relation!==b.relation)reason='opposing_direction';
-    else if(!a.negated&&!b.negated&&a.relation===b.relation&&a.quantity&&b.quantity){
+    else if(!a.negated&&!b.negated&&(a.relation===b.relation||(eqPair(a.relation)&&eqPair(b.relation)))&&a.quantity&&b.quantity){
       if(a.quantity.dimension!==b.quantity.dimension){incomparable.push({a:a.id,b:b.id,reason:'incompatible_units'});continue;}
       const tol=1e-12*Math.max(Math.abs(a.quantity.min),Math.abs(a.quantity.max),Math.abs(b.quantity.min),Math.abs(b.quantity.max),Number.MIN_VALUE);
       if(a.quantity.max+tol<b.quantity.min||b.quantity.max+tol<a.quantity.min)reason='disjoint_intervals';

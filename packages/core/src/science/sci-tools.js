@@ -1,4 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
+import path from 'node:path';
+
+const TASKKILL = process.platform === 'win32'
+  ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+  : 'taskkill';
 import { readSafeText } from '../tools/fs-tools.js';
 import { parseCsv, parseNumericCell } from './csv-parser.js';
 import { describeNumbers } from './numeric-stats.js';
@@ -46,7 +51,7 @@ export const python_eval = {
       const killTree = () => {
         try {
           if (process.platform === 'win32') {
-            if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+            if (child.pid) spawnSync(TASKKILL, ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
           } else {
             try {
               process.kill(-child.pid, 'SIGKILL');

@@ -412,6 +412,8 @@ test('launchGemini cancels the active turn on Ctrl+C and closes on the second pr
 test('launchGemini keeps the current model on a blank answer and rejects invalid picks', async () => {
   const blank = await run('native-gemini-blank', { PATH: onPath(binDir), AGY_MODE: 'normal' });
   assert.match(blank, /DRIVER_OK/);
+  assert.match(blank, /1\. Model A \[current\]/);
+  assert.doesNotMatch(blank, /Native model: Model B/);
   const bad = await run('native-gemini-bad-model', { PATH: onPath(binDir), AGY_MODE: 'normal' });
   assert.match(bad, /DRIVER_ERR .*Invalid model selection/);
   const noModel = await run('native-gemini-no-model', { PATH: onPath(binDir), AGY_MODE: 'no-model' });

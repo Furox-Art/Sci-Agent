@@ -5,14 +5,14 @@ All notable changes to Sci-Agent. Versions follow the root `package.json`.
 ## Unreleased
 
 ### Fixed
-- Use exact integer accumulation of finite binary64 observations for descriptive statistics and linear regression, rounding only at the output boundary. Reject nonnumeric inline inputs and report unrepresentable nonzero results instead of silently returning zero, NaN or infinity.
-- Report sample standard deviation as undefined for a single CSV observation. Retain a separate floating-point Welford replay implementation; disagreements are still reported rather than suppressed.
-- Add eight numerical regression tests covering cancellation, extreme scales, large offsets, invalid observations, sample variance, regression and large arrays.
+- Post-0.10.11 fixes already on `main` are now recorded here: strict tool-boundary validation and the `sci-furox` → `sci-agent` module rename, plus documentation corrections for Copilot install, the releasing process and third-party notices.
+- Final-hunt hardening: `edit_file`/`read_file` no longer lossily rewrite invalid-UTF-8 files; workspace writes are atomic (temp + rename) so a failed write preserves the previous file. The provider degrades deeply nested or wrongly-typed tool-call payloads to clean errors instead of stack overflows, caps stream accumulation and applies a request timeout. Bridge subprocess timeouts escalate SIGTERM → SIGKILL so SIGTERM-ignoring children cannot hang a turn; `python -m` fallback spawns run with `-I` so workspace modules cannot shadow installed CLIs. Bare-name executable spawns (python/claude/agy/ollama/copilot/rundll32/taskkill) resolve absolute PATH entries excluding the workspace directory. REPL session/config writes refuse symlink/hardlink targets and write via temp + rename. Config loading validates section types with file-context errors; memory search skips individual corrupt records; eq-layer subprocess output is capped; the vendored lesson-gate converts deep-JSON recursion to a clean ledger error.
+- Numeric hardening: causal partial-correlation audit is scale-invariant at extreme magnitudes; power planning never returns zero participants per arm; determinant and matrix-multiply use scaled accumulation so representable results at extreme scales no longer overflow spuriously; unit conversion multiplies by the ratio first; `math_eval` rejects out-of-range number literals; semantic-conflict detection catches negated duplicates with quantities and disjoint equality intervals; determinant replay overflow reports `unsupported` instead of `mismatch`; inverse replay excuses exact-zero entries against Gauss-Jordan roundoff; leading-dot numeric quotes no longer match inside larger numbers.
 
 ## 0.10.11 - 2026-12-05
 
 ### Changed
-- Maintenance release: version metadata only (`package.json`, workspace manifests, lockfile, README). No behaviour change.
+- Maintenance release: version metadata only (`package.json`, workspace manifests, lockfile, README). No behaviour change. (The exact-accumulation statistics fixes were previously mis-filed under Unreleased; they are recorded under 0.10.8 below.)
 
 ## 0.10.10 - 2026-11-27
 
@@ -51,6 +51,15 @@ All notable changes to Sci-Agent. Versions follow the root `package.json`.
 
 ### Removed
 - Desktop/Electron application, local web server, UI assets, desktop-only tests and helper scripts. CLI, scientific core, session format and example datasets remain.
+
+## 0.10.8
+
+Published to npm without a Git tag or a changelog section at the time; recorded retrospectively. The exact-accumulation behaviour below is verified present in the v0.10.11 tree.
+
+### Fixed
+- Use exact integer accumulation of finite binary64 observations for descriptive statistics and linear regression, rounding only at the output boundary. Reject nonnumeric inline inputs and report unrepresentable nonzero results instead of silently returning zero, NaN or infinity.
+- Report sample standard deviation as undefined for a single CSV observation. Retain a separate floating-point Welford replay implementation; disagreements are still reported rather than suppressed.
+- Add eight numerical regression tests covering cancellation, extreme scales, large offsets, invalid observations, sample variance, regression and large arrays.
 
 ## 0.10.7 — 2026-11-09
 

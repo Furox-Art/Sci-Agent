@@ -160,7 +160,12 @@ function gentle(errorText) {
 }
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
-const clampLimit = (v) => Math.min(20, Math.max(1, Math.floor(Number(v) || 5)));
+const numOr = (v, dflt) => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return dflt;
+};
+const clampLimit = (v) => Math.min(20, Math.max(1, Math.floor(numOr(v, 5))));
 
 const fmtAuthors = (a) => {
   if (!Array.isArray(a) || !a.length) return 'unknown';
@@ -458,7 +463,7 @@ export const lit_fulltext = {
     if (!/^PMC[0-9]{1,15}$/.test(pm)) {
       return 'Error: invalid PMCID; expected a Europe PMC id such as PMC8765432.';
     }
-    const chars = Math.min(30000, Math.max(1000, Math.floor(Number(max_chars) || 30000)));
+    const chars = Math.min(30000, Math.max(1000, Math.floor(numOr(max_chars, 30000))));
     const r = await runBridge('fulltext', { pmcid: pm, max_chars: chars });
     if (!r.ok) return gentle(r.error);
     return fulltextLines(r.data).join('\n');
@@ -494,8 +499,8 @@ export const lit_cite_graph = {
   async execute({ seed_doi, max_depth, max_per_direction, directions } = {}) {
     const doi = str(seed_doi);
     if (!doi) throw new Error('seed_doi required (e.g. 10.1038/nature12373)');
-    const depth = Math.min(2, Math.max(1, Math.floor(Number(max_depth) || 1)));
-    const perDir = Math.min(10, Math.max(1, Math.floor(Number(max_per_direction) || 5)));
+    const depth = Math.min(2, Math.max(1, Math.floor(numOr(max_depth, 1))));
+    const perDir = Math.min(10, Math.max(1, Math.floor(numOr(max_per_direction, 5))));
     const dir = str(directions) || 'both';
     if (!['forward', 'backward', 'both'].includes(dir)) {
       return 'Error: directions must be forward, backward or both.';

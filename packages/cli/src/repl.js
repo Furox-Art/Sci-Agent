@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import path from 'node:path';
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, lstatSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, lstatSync, renameSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, createProvider, createRegistry, runAgentLoop, buildSystemPrompt, groupTools, fetchSkill, listPlugins, getPlugin, saveResearch, getResearch, searchResearch, lessonGate, sandboxEnabled, probeSandbox } from '../../core/src/index.js';
 import { buildSteering } from '../../core/src/eq/eq-layer.js';
@@ -14,9 +14,28 @@ const trunc = (s, n = 400) => (String(s).length > n ? `${String(s).slice(0, n)}â
 export function assertNotSymlink(p) {
   const st = lstatSync(p, { throwIfNoEntry: false });
   if (st?.isSymbolicLink()) throw new Error(`refusing symlinked path: ${p}`);
+  // A hardlinked target would let a write truncate a file outside the
+  // workspace through the second name; refuse those too (files only â€”
+  // directories legitimately have nlink > 1).
+  if (st?.isFile() && st.nlink !== 1) throw new Error(`refusing hardlinked path: ${p}`);
+}
+
+/** Write via a sibling temp file + rename, so neither a symlinked nor a
+ * hardlinked destination is ever written through. */
+export function writeFileSafeSync(target, data) {
+  assertNotSymlink(target);
+  const tmp = `${target}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
+  try {
+    writeFileSync(tmp, data, { flag: 'wx', mode: 0o600 });
+    renameSync(tmp, target);
+  } catch (e) {
+    try { unlinkSync(tmp); } catch {}
+    throw e;
+  }
 }
 
 export function persistSkillSources(cfile, sources) {
+  assertNotSymlink(cfile);
   let cur = {};
   try {
     cur = JSON.parse(readFileSync(cfile, 'utf8'));
@@ -24,7 +43,7 @@ export function persistSkillSources(cfile, sources) {
     if (e.code !== 'ENOENT') throw e;
   }
   cur.skills = { sources };
-  writeFileSync(cfile, JSON.stringify(cur, null, 2));
+  writeFileSafeSync(cfile, JSON.stringify(cur, null, 2));
 }
 
 const HELP = [
@@ -97,15 +116,13 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
       assertNotSymlink(sessionsDir);
       mkdirSync(sessionsDir, { recursive: true });
       if (sessionFile) {
-        assertNotSymlink(sessionFile);
-        writeFileSync(
+        writeFileSafeSync(
           sessionFile,
           JSON.stringify({ id: path.basename(sessionFile, '.json'), title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
         );
       } else {
         const fresh = path.join(sessionsDir, 'default.json');
-        assertNotSymlink(fresh);
-        writeFileSync(
+        writeFileSafeSync(
           fresh,
           JSON.stringify({ id: 'default', title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
         );
@@ -419,7 +436,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           else {
             const d = JSON.parse(readFileSync(f.path, 'utf8'));
             d.title = newTitle;
-            writeFileSync(f.path, JSON.stringify(d));
+            writeFileSafeSync(f.path, JSON.stringify(d));
             if (f.path === sessionFile) sessionTitle = newTitle;
             console.log(dim(`Renamed: ${newTitle}`));
           }
@@ -512,7 +529,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
         }
         const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
         const out = path.join(cfg.agent.workspaceRoot, `sciagent-chat-${stamp}.md`);
-        writeFileSync(out, lines.join('\n'));
+        writeFileSafeSync(out, lines.join('\n'));
         console.log(dim(`Saved: ${out}`));
       } else if (input === '/test') {
         // /test calls the model, so busy stays set while it runs and an early /exit

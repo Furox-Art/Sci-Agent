@@ -68,7 +68,7 @@ test('sra_cli --help usage verir', async (t) => {
   });
   const s = await r.invoke('sra_cli', { args: ['--help'] });
   assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
-  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
+  assert.ok(/usage/i.test(s.output) || /Error: 'sra' not found/.test(s.output), s.output.slice(0, 300));
 });
 
 test('polyguard_cli --help usage verir', async (t) => {
@@ -79,7 +79,7 @@ test('polyguard_cli --help usage verir', async (t) => {
   });
   const s = await r.invoke('polyguard_cli', { args: ['--help'] });
   assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
-  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
+  assert.ok(/usage/i.test(s.output) || /Error: 'polyguard' not found/.test(s.output), s.output.slice(0, 300));
 });
 
 test('polyglot_cli --help usage verir', async (t) => {
@@ -90,7 +90,7 @@ test('polyglot_cli --help usage verir', async (t) => {
   });
   const s = await r.invoke('polyglot_cli', { args: ['--help'] });
   assert.doesNotMatch(s.output, /Traceback \(most recent call last\)/);
-  assert.ok(/usage/i.test(s.output) || /not found/i.test(s.output), s.output.slice(0, 300));
+  assert.ok(/usage/i.test(s.output) || /Error: 'polyglot-python' not found/.test(s.output), s.output.slice(0, 300));
 });
 
 test('scientific_compute gives the child an immediately-EOF stdin (real Python sys.stdin.read exits 0)', { skip: hasPython ? false : 'Python is not installed' }, async () => {

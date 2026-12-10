@@ -19,7 +19,9 @@ function hasDuplicateJsonKeys(raw) {
     i = j + 1;
     try { return JSON.parse(tok); } catch { return tok; }
   };
-  const skipValue = () => {
+  const MAX_DEPTH = 200;
+  const skipValue = (depth = 0) => {
+    if (depth > MAX_DEPTH) throw new Error('json too deeply nested');
     skipWs();
     const ch = raw[i];
     if (ch === '{') {
@@ -41,7 +43,7 @@ function hasDuplicateJsonKeys(raw) {
         keys.add(key);
         skipWs();
         i++;
-        skipValue();
+        skipValue(depth + 1);
       }
     } else if (ch === '[') {
       i++;
@@ -55,7 +57,7 @@ function hasDuplicateJsonKeys(raw) {
         }
         if (!first) i++;
         first = false;
-        skipValue();
+        skipValue(depth + 1);
       }
     } else if (ch === '"') {
       parseString();
@@ -76,12 +78,19 @@ function parseArgs(raw) {
   } catch {
     return { _raw: String(raw) };
   }
-  return hasDuplicateJsonKeys(String(raw)) ? { _raw: String(raw) } : parsed;
+  try {
+    return hasDuplicateJsonKeys(String(raw)) ? { _raw: String(raw) } : parsed;
+  } catch {
+    return { _raw: String(raw) };
+  }
 }
 
 // Trailing slashes are removed with an index scan instead of `/\/+$/`: that unanchored
 // repetition makes the engine retry every start position, which is quadratic on long
 // runs of slashes (js/polynomial-redos).
+const MAX_STREAM_CHARS = 16_000_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
+
 const stripTrailingSlashes = (s) => {
   let end = s.length;
   while (end > 0 && s[end - 1] === '/') end -= 1;
@@ -133,15 +142,26 @@ export class OpenAICompatProvider {
     }
     if (stream) body.stream = true;
 
-    const res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
-      method: 'POST',
-      signal,
+    const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+      ? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS) : undefined;
+    const effectiveSignal = signal && timeoutSignal && AbortSignal.any
+      ? AbortSignal.any([signal, timeoutSignal]) : (signal ?? timeoutSignal);
+    let res;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: effectiveSignal,
       headers: {
         'content-type': 'application/json',
         ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}),
       },
-      body: JSON.stringify(body),
-    });
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      // TimeoutError (name + message) propagates unchanged: callers such
+      // as the REPL /test branch key on e.name === 'TimeoutError'.
+      throw e;
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       const err = new Error(`Model server returned ${res.status}: ${text.slice(0, 500)}`);
@@ -153,6 +173,9 @@ export class OpenAICompatProvider {
       const data = await res.json();
       const msg = data?.choices?.[0]?.message;
       if (!msg) throw new Error(`Unexpected response format: ${JSON.stringify(data).slice(0, 300)}`);
+      if (msg.tool_calls != null && !Array.isArray(msg.tool_calls)) {
+        throw new Error('Unexpected response format: tool_calls is not an array');
+      }
       return {
         content: msg.content ?? '',
         reasoning: msg.reasoning_content ?? null, // reasoning field used by models such as DeepSeek-R1
@@ -196,12 +219,17 @@ export class OpenAICompatProvider {
           continue;
         }
         const delta = json?.choices?.[0]?.delta ?? {};
+        if (delta.tool_calls != null && !Array.isArray(delta.tool_calls)) {
+          throw new Error('Unexpected response format: tool_calls is not an array');
+        }
         if (delta.reasoning_content) {
           reasoning += delta.reasoning_content;
+          if (reasoning.length > MAX_STREAM_CHARS) throw new Error('Model stream exceeded the size limit');
           note('reasoning_delta', delta.reasoning_content);
         }
         if (delta.content) {
           content += delta.content;
+          if (content.length > MAX_STREAM_CHARS) throw new Error('Model stream exceeded the size limit');
           note('text_delta', delta.content);
         }
         for (const tc of delta.tool_calls ?? []) {
@@ -209,7 +237,10 @@ export class OpenAICompatProvider {
           const cur = toolAcc.get(i) ?? { id: tc.id, name: '', args: '' };
           if (tc.id) cur.id = tc.id;
           if (tc.function?.name) cur.name += tc.function.name;
-          if (tc.function?.arguments) cur.args += tc.function.arguments;
+          if (tc.function?.arguments) {
+            cur.args += tc.function.arguments;
+            if (cur.args.length > MAX_STREAM_CHARS) throw new Error('Model stream exceeded the size limit');
+          }
           toolAcc.set(i, cur);
         }
       }

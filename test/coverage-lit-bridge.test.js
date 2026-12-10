@@ -400,10 +400,14 @@ test('scientific_compute reports a timeout when the interpreter is killed', asyn
 });
 
 test('axiomize_cli runs the console script found next to the interpreter', async () => {
-  const restore = patchSpawn(() => fakeChild({ data: 'script output' }));
+  const calls = [];
+  const restore = patchSpawn((exe, args) => { calls.push([exe, args]); return fakeChild({ data: 'script output' }); });
   try {
     const out = await axiomize_cli.execute({ args: ['--help'] }, { workspaceRoot: '.' });
     assert.match(out, /^exit code: 0\nscript output$/);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0][0].endsWith(path.join('bin', 'axiomize')), calls[0][0]);
+    assert.deepEqual(calls[0][1], ['--help']);
   } finally {
     restore();
   }
@@ -411,20 +415,46 @@ test('axiomize_cli runs the console script found next to the interpreter', async
 
 test('cli tools without a console script use the python -m module fallback', async () => {
   const { cds2_cli } = await import('../packages/core/src/science/sci-agent.js');
-  const restore = patchSpawn(() => fakeChild({ data: 'module output' }));
+  const calls = [];
+  const restore = patchSpawn((exe, args) => { calls.push([exe, args]); return fakeChild({ data: 'module output' }); });
   try {
     const out = await cds2_cli.execute({ args: ['capabilities'] }, { workspaceRoot: '.' });
     assert.match(out, /^exit code: 0\nmodule output$/);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0][1].includes('-I'), JSON.stringify(calls[0][1]));
+    assert.ok(calls[0][1].includes('-m'), JSON.stringify(calls[0][1]));
+    assert.deepEqual(calls[0][1].slice(-1), ['capabilities']);
   } finally {
     restore();
   }
 });
 
 test('plan_audit uses the console script found next to the interpreter', async () => {
-  const restore = patchSpawn(() => fakeChild({ data: 'audit ok' }));
+  const calls = [];
+  const restore = patchSpawn((exe, args) => { calls.push([exe, args]); return fakeChild({ data: 'audit ok' }); });
   try {
     const viaExe = await plan_audit.execute({ args: ['doctor'] }, { workspaceRoot: '.' });
     assert.match(viaExe, /^exit code: 0\naudit ok$/);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0][0].endsWith(path.join('bin', 'plan-auditor')), calls[0][0]);
+    assert.deepEqual(calls[0][1], ['doctor']);
+  } finally {
+    restore();
+  }
+});
+
+test('lit bridge sends the documented op name on stdin', async () => {
+  let stdinText = '';
+  const restore = patchSpawn(() => {
+    const child = fakeChild({ data: ok([{ title: 'T', year: 2024, authors: ['A'], doi: '10.1/x', source: 's' }]) });
+    child.stdin.on('data', (c) => { stdinText += c.toString(); });
+    return child;
+  });
+  try {
+    await lit_search.execute({ query: 'CRISPR', max_results: 3 }, { workspaceRoot: '.' });
+    const sent = JSON.parse(stdinText);
+    assert.equal(sent.op, 'search');
+    assert.equal(sent.query, 'CRISPR');
   } finally {
     restore();
   }
@@ -500,13 +530,20 @@ test('plan_audit module fallback returns ordinary output on success (simulated c
 });
 
 test('plan_audit reports a timeout when the audit process hangs', async (t) => {
-  let captured;
-  const restore = patchSpawn(() => (captured = fakeChild({ never: true })));
+  const killCalls = [];
+  const restore = patchSpawn(() => {
+    const child = fakeChild({ never: true });
+    child.kill = (sig) => { killCalls.push(sig ?? 'SIGTERM'); };
+    return child;
+  });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const pending = plan_audit.execute({ args: ['audit', '.'], timeoutMs: 5000 }, { workspaceRoot: '.' });
     t.mock.timers.tick(5000);
-    captured.emit('close', null, 'SIGTERM');
+    assert.deepEqual(killCalls, ['SIGTERM']);
+    // Escalation settles the call even though the fake child never closes.
+    t.mock.timers.tick(1000);
+    assert.deepEqual(killCalls, ['SIGTERM', 'SIGKILL']);
     const out = await pending;
     assert.match(out, /\(timeout: 5000 ms\)/);
   } finally {
@@ -616,11 +653,12 @@ console.log('PBRESULT ' + JSON.stringify(res));
   assert.equal(pf.second, pfPython);
 
   // Unreadable scan directories are ignored; bare interpreter names are
-  // probed for real (line 42/45-46) via the fake `python` on PATH.
+  // resolved to absolute PATH entries (excluding cwd) and probed for real
+  // via the fake `python` on PATH.
   const missingLad = run('missing-lad', { LOCALAPPDATA: path.join(root, 'missing-lad'), PATH: probeBin });
-  assert.ok(['python', 'python3', null].includes(missingLad.first));
+  assert.ok(missingLad.first === null || missingLad.first.endsWith(`python${process.platform === 'win32' ? '.exe' : ''}`), String(missingLad.first));
   const missingPf = run('missing-pf', { ProgramFiles: path.join(root, 'missing-pf'), PATH: probeBin });
-  assert.ok(['python', 'python3', null].includes(missingPf.first));
+  assert.ok(missingPf.first === null || missingPf.first.endsWith(`python${process.platform === 'win32' ? '.exe' : ''}`), String(missingPf.first));
 
   const none = run('none', { PATH: '' });
   assert.equal(none.first, null);

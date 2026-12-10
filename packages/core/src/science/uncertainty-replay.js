@@ -73,6 +73,8 @@ export function reproduceEvidence(entry) {
     const a=args.a;
     fail(Array.isArray(a)&&a.length>=1&&a.length<=7&&a.every(row=>Array.isArray(row)&&row.length===a.length&&row.every(finite)),'Independent determinant supports 1–7 square numeric matrices');
     values={determinant:determinant(a)};algorithm='Laplace cofactor expansion (independent of Gaussian elimination)';digits=10;
+    if(!finite(values.determinant))return {status:'unsupported',evidenceId:entry.id,reason:'Independent determinant overflowed/underflowed for this input scale; no verdict either way',algorithm,comparisons:[]};
+
   } else if(tool==='stats_calc'&&Array.isArray(args?.numbers)){
     fail(args.numbers.length>=2&&args.numbers.length<=100000&&args.numbers.every(finite),'Independent statistics require 2–100000 finite inline values');
     values=stats(args.numbers);algorithm='Shifted/scaled Welford variance and compensated mean (independent of exact integer moments)';digits=6;

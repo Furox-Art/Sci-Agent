@@ -1,5 +1,7 @@
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { resolveExecutable } from '../../core/src/science/pybridge.js';
 import { openVault,vaultExists,ChatGPTAuth,ChatGPTPlanProvider,USAGE_URL } from '../../core/src/index.js';
 const out=process.stdout;
 export const clean=s=>String(s??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ').slice(0,250);
@@ -20,7 +22,9 @@ export function question(prompt,{secret=false}={}){
 }
 export async function browser(url,origin='https://auth.openai.com'){
   if(new URL(url).origin!==origin)throw new Error('Unexpected sign-in destination');
-  const cmd=process.platform==='darwin'?['open',url]:process.platform==='win32'?['rundll32.exe','url.dll,FileProtocolHandler',url]:['xdg-open',url];
+  const rundll32=process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','rundll32.exe'):null;
+  const opener=process.platform==='darwin'?'open':process.platform==='win32'?rundll32:'xdg-open';
+  const cmd=process.platform==='win32'?[opener,'url.dll,FileProtocolHandler',url]:[resolveExecutable(opener)??opener,url];
   try{
     await new Promise((resolve,reject)=>{const p=spawn(cmd[0],cmd.slice(1),{stdio:'ignore',windowsHide:true});p.once('error',reject);p.once('exit',code=>code===0?resolve():reject(new Error('Browser unavailable')));});
   }catch{

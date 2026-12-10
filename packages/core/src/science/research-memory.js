@@ -26,8 +26,11 @@ async function readRecord(dir,id) {
   let raw;
   try{if((await handle.stat()).size>MAX_BYTES)throw new Error('Oversized memory record');raw=await handle.readFile('utf8');}finally{await handle.close();}
   if(Buffer.byteLength(raw)>MAX_BYTES)throw new Error('Oversized memory record');
-  const parsed=JSON.parse(raw);
-  if(parsed.id!==id||parsed.payload?.schema!==1||digest(canonicalJSON(parsed.payload))!==id)throw new Error('Memory integrity check failed: '+id);
+  let parsed;
+  try{parsed=JSON.parse(raw);}catch{throw new Error('Memory integrity check failed: '+id);}
+  const snap=parsed.payload?.snapshot;
+  const shapeOk=snap&&typeof snap==='object'&&Array.isArray(snap.evidence)&&Array.isArray(snap.hypotheses);
+  if(parsed.id!==id||parsed.payload?.schema!==1||!shapeOk||digest(canonicalJSON(parsed.payload))!==id)throw new Error('Memory integrity check failed: '+id);
   return parsed;
 }
 export async function saveResearch(root,snapshot,{label='',status='partial'}={}) {
@@ -54,7 +57,9 @@ export async function searchResearch(root,query='',limit=10) {
   const terms=query.toLocaleLowerCase('en-US').split(/\s+/).filter(Boolean);
   const matches=[];
   for(const f of ids){
-    const record=await readRecord(dir,f.slice(0,-5)), p=record.payload, corpus=canonicalJSON(p).toLocaleLowerCase('en-US');
+    let record;
+    try{record=await readRecord(dir,f.slice(0,-5));}catch{continue;} // one corrupt record must not kill the whole search
+    const p=record.payload, corpus=canonicalJSON(p).toLocaleLowerCase('en-US');
     const score=terms.filter(term=>corpus.includes(term)).length;
     if(!terms.length||score===terms.length)matches.push({id:record.id,label:p.label,status:p.status,score,evidence:p.snapshot.evidence.length,hypotheses:p.snapshot.hypotheses.length});
   }

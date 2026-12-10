@@ -35,10 +35,12 @@ function runProcess(exe, args, { cwd, timeout = 120_000, signal } = {}) {
       } catch {}
       finish({ ok: false, output: `exit code: ?\n(aborted)\n${out || '(no output)'}`, code: -1 });
     };
+    let killTimer;
     const finish = (r) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
       try {
         child.stdin?.destroy();
@@ -52,6 +54,12 @@ function runProcess(exe, args, { cwd, timeout = 120_000, signal } = {}) {
       try {
         child.kill();
       } catch {}
+      killTimer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        finish({ ok: false, output: `exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`, code: -1 });
+      }, 1000);
     }, timeout);
     signal?.addEventListener('abort', onAbort, { once: true });
     const grab = (d) => {
@@ -128,7 +136,7 @@ function cliTool({ name, script, moduleName, installHint, description }) {
       }
       // If the console script is missing, try the module entry (python -m <mod>)
       const mod = moduleName ?? script.replaceAll('-', '_');
-      const res = await runProcess(py, ['-X', 'utf8', '-m', mod, ...args], { cwd: workspaceRoot, timeout, signal });
+      const res = await runProcess(py, ['-I', '-X', 'utf8', '-m', mod, ...args], { cwd: workspaceRoot, timeout, signal });
       return res.ok || !res.output.includes('No module named')
         ? res.output
         : `Error: '${script}' not found. ${installHint}\n${res.output}`;

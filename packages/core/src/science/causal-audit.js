@@ -3,8 +3,13 @@ const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 function centerScale(x){
-  const mean=x.reduce((s,v)=>s+v/x.length,0);
-  const centered=x.map(v=>v-mean);
+  // Scale by max magnitude first: partial correlation is scale-invariant,
+  // but squaring 1e200-scale values overflows (and 1e-200 underflows).
+  const maxAbs=Math.max(...x.map(v=>Math.abs(v)));
+  if(!(maxAbs>0))return null;
+  const scaled=x.map(v=>v/maxAbs);
+  const mean=scaled.reduce((s,v)=>s+v/scaled.length,0);
+  const centered=scaled.map(v=>v-mean);
   const norm=Math.sqrt(dot(centered,centered));
   return finite(norm)&&norm>0?centered.map(v=>v/norm):null;
 }

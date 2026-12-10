@@ -112,6 +112,8 @@ def load_events(store: Path) -> list[dict]:
                 event = json.loads(raw)
             except json.JSONDecodeError as exc:
                 raise LedgerError(f"corrupt ledger at line {number}: {exc}") from exc
+            except RecursionError as exc:
+                raise LedgerError(f"corrupt ledger at line {number}: JSON nested too deeply") from exc
             if not isinstance(event, dict) or not isinstance(event.get("kind"), str):
                 raise LedgerError(f"corrupt ledger at line {number}: missing kind")
             events.append(event)
@@ -511,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
     except LedgerError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+    except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
         print(f"error: malformed ledger data: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except OSError as exc:

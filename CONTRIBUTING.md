@@ -36,6 +36,7 @@ sci-agent/
 │   ├── core/        # Provider adapters, tools, approval policy, research state and agent loop
 │   └── cli/         # Terminal interface and local account/runtime selection
 ├── scripts/         # Strict test gate, CI sandbox setup, setup and package build scripts
+├── .github/         # CI workflows (test, CodeQL, publish) and Dependabot
 ├── test/            # Automated Node.js regression tests
 ├── examples/        # Sample CSV datasets
 └── docs/            # Assets and the public-release checklist

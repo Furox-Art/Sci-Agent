@@ -1,5 +1,8 @@
 import { promises as fs, realpathSync, lstatSync, constants } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+
+const utf8Strict = new TextDecoder('utf-8', { fatal: true });
 
 // Reject symbolic links, special files and hardlinked regular files along a
 // workspace path. This is a local path guard, not a race-proof OS sandbox.
@@ -37,7 +40,9 @@ export async function readSafeText(root,p){
   try{
     const st=await fh.stat();
     if(st.size>10_000_000)throw new Error(`File too large to read safely: ${p} (${st.size} bytes, max 10000000)`);
-    return await fh.readFile('utf8');
+    const buf = await fh.readFile();
+    try { return utf8Strict.decode(buf); }
+    catch { throw new Error(`File is not valid UTF-8, refusing lossy decode: ${p}`); }
   }finally{await fh.close();}
 }
 async function writeRegular(root,p,text){
@@ -45,8 +50,19 @@ async function writeRegular(root,p,text){
   let abs=resolveSafe(root,p);
   await fs.mkdir(path.dirname(abs),{recursive:true});
   abs=resolveSafe(root,p);
-  const fh=await openRegular(abs,constants.O_WRONLY|constants.O_CREAT);
-  try{await fh.truncate(0);await fh.writeFile(text,'utf8');}finally{await fh.close();}
+  // Temp file + atomic rename: a failed write must never destroy the
+  // previous contents (the old truncate-first write did exactly that).
+  const tmp=path.join(path.dirname(abs),`.sci-agent-write-${randomUUID()}.tmp`);
+  const fh=await fs.open(tmp,'wx',0o600);
+  try{
+    await fh.writeFile(text,'utf8');
+    await fh.close();
+    await fs.rename(tmp,abs);
+  }catch(e){
+    await fh.close().catch(()=>{});
+    await fs.unlink(tmp).catch(()=>{});
+    throw e;
+  }
 }
 
 const READ_LIMIT_DEFAULT = 200_000;
@@ -79,14 +95,17 @@ export const read_file = {
     const st = await fs.lstat(abs);
     if (st.isDirectory()) throw new Error(`This is a directory: ${p}`);
     if (await isBinary(abs)) return `(binary file, content not shown: ${p})`;
-    const limit = Math.max(1,Math.min(Math.floor(Number(maxBytes)||READ_LIMIT_DEFAULT),1_000_000));
+    const wanted = (typeof maxBytes==='number'&&Number.isFinite(maxBytes)) ? maxBytes : READ_LIMIT_DEFAULT;
+    const limit = Math.max(1,Math.min(Math.floor(wanted),1_000_000));
     const fh = await openRegular(abs);
     try {
       const buf = Buffer.alloc(limit);
       const { bytesRead } = await fh.read(buf, 0, limit, 0);
-      let out = buf.subarray(0, bytesRead).toString('utf8');
-      if (st.size > bytesRead) out += `\n...(truncated; ${st.size} bytes total)`;
-      return out;
+      let raw;
+      try { raw = new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,bytesRead),{stream:true}); }
+      catch { return `(invalid UTF-8 file, content not shown: ${p})`; }
+      if (st.size > bytesRead) raw += `\n...(truncated; ${st.size} bytes total)`;
+      return raw;
     } finally {
       await fh.close();
     }

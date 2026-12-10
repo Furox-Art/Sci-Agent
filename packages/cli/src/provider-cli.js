@@ -3,6 +3,7 @@ import { launchClaude, launchGemini } from './native-agent-cli.js';
 import {spawn} from 'node:child_process';
 import {OpenRouterAuth,openRouterAuthorization,OPENROUTER_KEYS,CopilotProvider,createCopilotConnection,COPILOT_USAGE,copilotEnvironment,filterCopilotModels} from '../../core/src/index.js';
 import {question,clean,browser,unlock,launchChatGPT} from './chatgpt-cli.js';
+import {resolveExecutable} from '../../core/src/science/pybridge.js';
 
 async function chooseModel(models){
   if(!models.length)throw new Error('No supported models available');
@@ -63,8 +64,10 @@ export async function officialCopilotLogin({platform=process.platform}={}){
   console.log('Sign in through the official GitHub Copilot CLI; no GitHub password or token is collected by Sci-Agent.');
   if((await question('Run copilot login (yes/no): ')).trim().toLowerCase()!=='yes')throw new Error('Cancelled');
   if(platform==='win32')throw new Error('Run copilot login in your terminal, then restart Sci-Agent with --copilot.');
+  const copilotExe=resolveExecutable('copilot');
+  if(!copilotExe)throw new Error('Install the official GitHub Copilot CLI and run copilot login: https://docs.github.com/copilot/how-tos/copilot-cli');
   await new Promise((resolve,reject)=>{
-    const p=spawn('copilot',['login'],{stdio:'inherit',env:copilotEnvironment(),shell:false});
+    const p=spawn(copilotExe,['login'],{stdio:'inherit',env:copilotEnvironment(),shell:false});
     p.once('error',()=>reject(new Error('Install the official GitHub Copilot CLI and run copilot login: https://docs.github.com/copilot/how-tos/copilot-cli')));
     p.once('exit',code=>code===0?resolve():reject(new Error('Copilot login did not complete')));
   });

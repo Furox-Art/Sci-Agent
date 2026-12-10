@@ -1,29 +1,44 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 /**
  * Finds the installed Python interpreter (independent of PATH).
  * The SCI_AGENT_PYTHON environment variable has the highest priority.
- * Returns: absolute path to python.exe, or a bare name verified to run
- * (Debian/Ubuntu have no `python` alias — only `python3` — so bare names
- * are probed with a real spawn before being trusted).
+ * All candidates are absolute paths: bare `python`/`python3` names are
+ * resolved through resolveExecutable (PATH entries excluding the cwd),
+ * so a workspace-planted interpreter cannot shadow the real one.
  */
 let cached = undefined;
 
-function bareNameWorks(cmd) {
-  try {
-    const r = spawnSync(cmd, ['-X', 'utf8', '-I', '-c', 'import sys'], { timeout: 10_000 });
-    return r.status === 0;
-  } catch {
-    return false;
+/**
+ * Resolve a bare executable name to an absolute PATH entry, excluding the
+ * current directory. On Windows the loader searches the child cwd before
+ * PATH, so a workspace-planted `claude.exe`/`python.exe` would otherwise
+ * shadow the official binary whenever a tool spawns by bare name.
+ */
+export function resolveExecutable(name) {
+  if (!name) return null;
+  if (path.isAbsolute(name)) return existsSync(name) ? name : null;
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const cwd = path.resolve(process.cwd());
+  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  for (const dir of dirs) {
+    if (path.resolve(dir) === cwd) continue;
+    for (const ext of exts) {
+      const candidate = path.join(dir, name + ext);
+      if (existsSync(candidate)) return candidate;
+    }
   }
+  return null;
 }
 
 export function resolvePython() {
   if (cached !== undefined) return cached;
   const candidates = [];
-  if (process.env.SCI_AGENT_PYTHON) candidates.push(process.env.SCI_AGENT_PYTHON);
+  if (process.env.SCI_AGENT_PYTHON) {
+    const fromEnv = resolveExecutable(process.env.SCI_AGENT_PYTHON);
+    if (fromEnv) candidates.push(fromEnv);
+  }
   if (process.env.LOCALAPPDATA) {
     const base = path.join(process.env.LOCALAPPDATA, 'Programs', 'Python');
     try {
@@ -35,13 +50,12 @@ export function resolvePython() {
       if (/^Python3\d+$/i.test(d)) candidates.push(path.join(process.env.ProgramFiles, d, 'python.exe'));
     }
   }
-  candidates.push('python', 'python3');
+  for (const name of ['python', 'python3']) {
+    const resolved = resolveExecutable(name);
+    if (resolved) candidates.push(resolved);
+  }
   for (const c of candidates) {
-    if (path.isAbsolute(c)) {
-      if (!existsSync(c)) continue;
-    } else if (!bareNameWorks(c)) {
-      continue;
-    }
+    if (!existsSync(c)) continue;
     cached = c;
     return c;
   }

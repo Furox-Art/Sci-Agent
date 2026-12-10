@@ -92,6 +92,12 @@ export function extraReplay({tool,args,output}){
       const literal=scalar(actual?.other[i][j],v,12,'literal['+i+','+j+']');
       return [display,literal];
     }));
+    // Gauss-Jordan noise (~1e-17) against an exactly-zero adjugate entry
+    // is roundoff, not disagreement; only the exact-zero side is excused.
+    const scale=Math.max(0,...comparisons.flatMap(c=>[Math.abs(c.original??0),Math.abs(c.reproduced??0)]));
+    for(const c of comparisons){
+      if(!c.pass&&(c.original===0||c.reproduced===0)&&Math.abs((c.original??NaN)-(c.reproduced??NaN))<=1e-12*Math.max(scale,Number.MIN_VALUE))c.pass=true;
+    }
     return {algorithm,comparisons};
   }
   if(tool==='math_eval'){

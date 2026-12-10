@@ -132,7 +132,14 @@ function requireSquare(m, label, opName) {
 function determinant(m) {
   const n = m.length;
   const a = m.map((row) => [...row]);
+  // Scaled pivot product (mantissa + binary exponent): diag(1e200,1e200,
+  // 1e-200,1e-200) has determinant 1 but the naive product overflows.
   let det = 1;
+  let detExp = 0;
+  const split = (x) => {
+    const e = Math.floor(Math.log2(Math.abs(x)));
+    return [x / 2 ** e, e];
+  };
   for (let i = 0; i < n; i++) {
     let p = i;
     for (let k = i + 1; k < n; k++) {
@@ -143,14 +150,19 @@ function determinant(m) {
       [a[i], a[p]] = [a[p], a[i]];
       det = -det;
     }
-    det = finiteResult(det * a[i][i]);
+    const [mantissa, e] = split(a[i][i]);
+    det *= mantissa;
+    detExp += e;
     if (det === 0) throw new Error('Determinant underflow: nonzero pivot product is not representable');
     for (let k = i + 1; k < n; k++) {
       const f = a[k][i] / a[i][i];
       for (let j = i; j < n; j++) a[k][j] -= f * a[i][j];
     }
   }
-  return det;
+  let result = det;
+  while (detExp > 0) { result *= 2; detExp--; }
+  while (detExp < 0) { result /= 2; detExp++; }
+  return finiteResult(result);
 }
 
 // Inverse via Gauss-Jordan elimination with partial pivoting.
@@ -219,8 +231,19 @@ export const matrix_ops = {
       if (B.length !== A[0].length) {
         throw new Error(`dimension mismatch: (${A.length}x${A[0].length}) · (${B.length}x${B[0].length})`);
       }
+      // Scaled dot product: [[1e308,2]]·[[10],[-1e308]] = 8e307 is
+      // representable even though the first partial product overflows.
+      const scaledDot = (row, col) => {
+        const maxA = Math.max(...row.map((v) => Math.abs(v)));
+        const maxB = Math.max(...col.map((v) => Math.abs(v)));
+        if (maxA === 0 || maxB === 0) return 0;
+        let s = 0;
+        for (let i = 0; i < row.length; i++) s += (row[i] / maxA) * (col[i] / maxB);
+        const [lo, hi] = maxA <= maxB ? [maxA, maxB] : [maxB, maxA];
+        return finiteResult((s * lo) * hi);
+      };
       const C = A.map((row) =>
-        Array.from({ length: B[0].length }, (_, j) => finiteResult(row.reduce((s, v, i) => s + v * B[i][j], 0))),
+        Array.from({ length: B[0].length }, (_, j) => scaledDot(row, B.map((r) => r[j]))),
       );
       return `product:\n${matrixLines(C)}\nmatrix = ${matrixLiteral(C)}`;
     }

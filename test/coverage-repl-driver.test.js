@@ -31,12 +31,12 @@ writeFileSync(
 );
 chmodSync(path.join(eqBin, 'eq-layer'), 0o755);
 
-// A Windows host that has the eq-layer Python package installed satisfies
-// buildSteering through the 'portable' transport, so the console-script path
-// under test is never reached. This stand-in interpreter keeps the CI shape
-// (no eq-layer package) by failing the `-c` probe while still delegating every
-// script invocation — the vendored lesson-gate CLI — to the real interpreter.
-const hostPython = process.platform === 'win32' ? resolvePython() : null;
+// A host interpreter that has the eq-layer Python package installed (CI installs
+// it from requirements-test.txt) satisfies buildSteering through the 'portable'
+// transport, so the console-script path under test is never reached. This
+// stand-in interpreter fails the `-c` probe while still delegating every script
+// invocation — the vendored lesson-gate CLI — to the real interpreter.
+const hostPython = resolvePython();
 const pythonShim = path.join(root, 'py-shim');
 if (hostPython && path.isAbsolute(hostPython)) {
   mkdirSync(pythonShim);

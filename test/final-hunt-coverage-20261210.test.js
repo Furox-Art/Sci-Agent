@@ -33,6 +33,14 @@ test('loadConfig rejects every wrong-typed section shape', async (t) => {
   assert.throws(() => loadConfig(ws), /temperature/);
   put('{"agent": "nope"}');
   assert.throws(() => loadConfig(ws), /agent must be an object/);
+  put('{"model": {"stream": "yes"}}');
+  assert.throws(() => loadConfig(ws), /model\.stream/);
+  put('{"agent": {"maxSteps": 0}}');
+  assert.throws(() => loadConfig(ws), /agent\.maxSteps/);
+  put('{"agent": {"sandbox": "off"}}');
+  assert.throws(() => loadConfig(ws), /agent\.sandbox/);
+  put('{"model": {"timeoutMs": 0}}');
+  assert.throws(() => loadConfig(ws), /model\.timeoutMs/);
 });
 
 function fakeStreamProvider(lines) {

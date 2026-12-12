@@ -143,6 +143,23 @@ test('an unreadable sessions directory is reported as empty and never breaks the
   assert.match(out, /^Bye\.$/m);
 });
 
+test('a loaded session without a leading system message gets one prepended when skills load', async (t) => {
+  const root = await tmpRoot(t, 'sciagent-cov-repl-nosys-');
+  await writeCfg(root, mockCfg({ skills: { sources: ['github:ok/skill'] } }));
+  const sessDir = path.join(root, '.sci-agent-sessions');
+  await fs.mkdir(sessDir);
+  await fs.writeFile(path.join(sessDir, 'default.json'), JSON.stringify({
+    id: 'default', title: 'default', updatedAt: '2026-02-01T10:00:00.000Z',
+    messages: [{ role: 'user', content: 'earlier question' }],
+  }));
+  const shim = path.join(root, 'skill-shim.cjs');
+  await fs.writeFile(shim, `globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, text: async () => '---\\nname: demo-skill\\ndescription: demo skill\\n---\\ndemo body\\n' });\n`);
+  const { status, out } = runRepl(root, '/exit\n', { NODE_OPTIONS: `--require ${shim}` });
+  assert.equal(status, 0);
+  assert.match(out, /Previous session loaded \(0 messages\)/);
+  assert.match(out, /^Bye\.$/m);
+});
+
 test('--prompt runs a single turn and exits without entering the interactive loop', async (t) => {
   const root = await tmpRoot(t, 'sciagent-cov-repl-prompt-');
   await writeCfg(root, mockCfg());

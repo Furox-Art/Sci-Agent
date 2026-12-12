@@ -138,7 +138,7 @@ test('an unreadable sessions directory is reported as empty and never breaks the
   const { status, out } = runRepl(root, '/sessions\n/clear\nhello\n', { SCI_AGENT_MOCK: JSON.stringify(['still alive']) });
   assert.equal(status, 0);
   assert.match(out, /^No saved sessions\.$/m);
-  assert.match(out, /^Chat cleared \(history file was also reset\)\.$/m);
+  assert.match(out, /^Chat cleared locally, but the history file could NOT be reset — see warning above\.$/m);
   assert.match(out, /still alive/);
   assert.match(out, /^Bye\.$/m);
 });

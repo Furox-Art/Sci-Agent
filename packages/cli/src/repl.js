@@ -591,7 +591,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
       } else if (input === '/clear') {
         latestResearch = null;
         messages.splice(1);
-        console.log(saveHistory() ? dim('Chat cleared (history file was also reset).') : red('Chat cleared locally, but the history file could NOT be reset — see warning above.'));
+        console.log(connection || saveHistory() ? dim('Chat cleared (history file was also reset).') : red('Chat cleared locally, but the history file could NOT be reset — see warning above.'));
       } else {
         // busy locks tasks that call the model so /exit (or EOF) waits for the answer;
         // menu commands above never set it and the top-of-handler guard has already

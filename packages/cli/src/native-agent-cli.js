@@ -117,7 +117,7 @@ export async function launchGemini(argv){
         if(input==='/model'){await chooseNativeModel(session,ask);continue;}
         active=true;
         try{const result=await session.prompt(input);console.log('\n[Native turn: '+terminalText(result.stopReason)+']');}
-        catch(e){if(!closing&&!session.signal.aborted)console.log('\nNative turn did not complete; retry in the agent or sign in again.');}
+        catch(e){if(!closing&&!session.signal.aborted)console.log('\nNative turn did not complete ('+terminalText(String(e?.message??e).slice(0,200))+'); retry in the agent or sign in again.');}
         finally{active=false;cancelling=false;}
       }
     }finally{session.signal.removeEventListener('abort',connectionEnded);}

@@ -4,6 +4,7 @@ import { routeTools } from './science/tool-routing.js';
 import { ResearchState } from './science/research-state.js';
 import { DEFAULT_CONFIG } from './config.js';
 import { getPlugin } from './plugins.js';
+import { skillsSystemText } from './skills.js';
 /**
  * Agent loop: calls the model, executes tool calls, and returns their results.
  * Streaming events are emitted through onEvent: reasoning | text | tool_call | tool_result | error
@@ -379,7 +380,7 @@ export async function runAgentLoop({ provider, registry, messages, onEvent = () 
   return finish({ done: false, steps: maxSteps, research: research.snapshot() });
 }
 
-export function buildSystemPrompt(cfg) {
+export function buildSystemPrompt(cfg, skills = []) {
   const os = `${process.platform} / ${process.arch}`;
   return [
     'You are Sci-Agent, a scientific coding agent.',
@@ -390,5 +391,6 @@ export function buildSystemPrompt(cfg) {
     ...(cfg.plugins ?? DEFAULT_CONFIG.plugins)
       .map((name) => getPlugin(name)?.systemPrompt)
       .filter(Boolean),
+    ...(skills?.length ? [skillsSystemText(skills)] : []),
   ].join('\n');
 }

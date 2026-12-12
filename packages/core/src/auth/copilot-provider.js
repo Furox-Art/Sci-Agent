@@ -73,7 +73,8 @@ export class CopilotProvider {
       return parseCopilotReply(result?.data?.content,tools);
     }finally{
       signal?.removeEventListener('abort',cancel);
-      try{await session.disconnect();}finally{await this.#client.deleteSession(session.sessionId);}
+      try{await session.disconnect();}catch(e){console.error('Copilot session disconnect failed:',e?.message??e);}
+      try{await this.#client.deleteSession(session.sessionId);}catch(e){console.error('Copilot session delete failed:',e?.message??e);}
     }
   }
 }

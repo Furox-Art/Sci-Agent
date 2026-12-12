@@ -104,14 +104,16 @@ const stripTrailingSlashes = (s) => {
  */
 export class OpenAICompatProvider {
   // Configuration uses the name field; model is also accepted as an alias.
-  constructor({ baseUrl, apiKey = '', model, name, temperature = 0.2, stream = true, fetchImpl = fetch } = {}) {
+  constructor({ baseUrl, apiKey = '', model, name, temperature = 0.2, stream = true, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, fetchImpl = fetch } = {}) {
     if (!baseUrl) throw new Error('model.baseUrl required');
     if (!model && !name) throw new Error('model.name required');
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('model.timeoutMs must be a positive number');
     this.baseUrl = stripTrailingSlashes(String(baseUrl));
     this.apiKey = apiKey;
     this.model = model ?? name;
     this.temperature = temperature;
     this.stream = stream !== false;
+    this.timeoutMs = timeoutMs;
     this.fetchImpl = fetchImpl;
   }
 
@@ -143,7 +145,7 @@ export class OpenAICompatProvider {
     if (stream) body.stream = true;
 
     const timeoutSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-      ? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS) : undefined;
+      ? AbortSignal.timeout(this.timeoutMs) : undefined;
     const effectiveSignal = signal && timeoutSignal && AbortSignal.any
       ? AbortSignal.any([signal, timeoutSignal]) : (signal ?? timeoutSignal);
     let res;

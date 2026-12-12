@@ -34,6 +34,7 @@ const PY_ROUTE_SCRIPT =
 
 /** 'portable' | 'cli' | null — detected once and reused from cache. */
 let transport;
+let transportRetryAt = 0;
 let warned = false;
 
 function warn(message) {
@@ -175,12 +176,13 @@ export async function buildSteering({ messages, workspaceRoot } = {}) {
   const inputJson = JSON.stringify(input);
   try {
     let t = transport;
-    if (t === undefined) {
+    if (t === undefined || (t === null && Date.now() >= transportRetryAt)) {
       if ((await tryPortable(inputJson)) !== null) t = 'portable';
       else if ((await tryCli(inputJson)) !== null) t = 'cli';
       else {
         t = null;
-        warn('eq-layer not found/failed; steering layer disabled for this session.');
+        transportRetryAt = Date.now() + 60_000;
+        warn('eq-layer not found/failed; steering layer disabled (retries in 60s).');
       }
       transport = t;
     }

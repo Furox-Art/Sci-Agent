@@ -63,7 +63,8 @@ const HELP = [
 
 export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {}) {
   const wi = argv.indexOf('--workspace');
-  const workspace = wi !== -1 && argv[wi + 1] ? path.resolve(argv[wi + 1]) : process.cwd();
+  if (wi !== -1 && (!argv[wi + 1] || argv[wi + 1].startsWith('-'))) throw new Error('--workspace requires a directory value');
+  const workspace = wi !== -1 ? path.resolve(argv[wi + 1]) : process.cwd();
   process.chdir(workspace);
 
   const cfg = loadConfig(workspace);
@@ -109,7 +110,25 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
       messages.push(...sorted[0].messages);
       loadedMsgs = sorted[0].messages.length;
     }
-  } catch {}
+  } catch (e) {
+    console.log(red(`⚠ session history could not be loaded: ${trunc(e.message, 140)}`));
+  }
+  // Skills configured in sci-agent.config.json are fetched at startup and
+  // appended to the system prompt (buildSystemPrompt alone never saw them).
+  const loadedSkills = [];
+  const refreshSystemPrompt = () => {
+    const content = buildSystemPrompt(cfg, loadedSkills);
+    if (messages[0]?.role === 'system') messages[0].content = content;
+    else messages.unshift({ role: 'system', content });
+  };
+  for (const source of cfg.skills?.sources ?? []) {
+    try {
+      loadedSkills.push(await fetchSkill(source));
+    } catch (e) {
+      console.log(red(`✕ skill ${source}: ${trunc(e.message, 140)}`));
+    }
+  }
+  if (loadedSkills.length) refreshSystemPrompt();
   const saveHistory = () => {
     if(connection)return;
     try {
@@ -130,7 +149,11 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
         // failed write can never leave the session pointing at a file that was not created.
         sessionFile = fresh;
       }
-    } catch {}
+      return true;
+    } catch (e) {
+      console.log(red(`⚠ session save failed: ${trunc(e.message, 140)}`));
+      return false;
+    }
   };
   const listSessionFiles = () => {
     try {
@@ -163,7 +186,11 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   let approvalQueue = Promise.resolve();
   const approveSerial = (name, args) => {
     const run = approvalQueue.then(async () => {
-      const a = await ask(`\n${bold('[Approve]')} ${name} ${trunc(JSON.stringify(args), 200)} (y/n) `);
+      const argsJson = JSON.stringify(args);
+      const shown = argsJson.length > 2000
+        ? `${argsJson.slice(0, 2000)}… [truncated for display — full ${argsJson.length} chars]`
+        : argsJson;
+      const a = await ask(`\n${bold('[Approve]')} ${name} ${shown} (y/n) `);
       return /^(e(vet)?|y(es)?)$/i.test(a.trim());
     });
     approvalQueue = run.then(() => {}, () => {});
@@ -316,6 +343,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   if (loadedMsgs) console.log(dim(`Previous session loaded (${loadedMsgs - 1} messages) — /clear to reset.`));
 
   const once = argv.indexOf('--prompt');
+  if (once !== -1 && !argv[once + 1]) throw new Error('--prompt requires a prompt value');
   if (once !== -1 && argv[once + 1]) {
     await handle(argv[once + 1]);
     rl.close();
@@ -414,19 +442,23 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           if (!f) console.log(red('Invalid session number.'));
           else {
             const wasCurrent = f.path === sessionFile;
+            let deletedOk = false;
             try {
               // Synchronous unlink: an await here would suspend the command and let a
               // following piped line (or EOF → exit) run first, silently dropping it.
               unlinkSync(f.path);
-            } catch {}
-            if (wasCurrent) {
+              deletedOk = true;
+            } catch (e) {
+              console.log(red(`⚠ could not delete session file: ${trunc(e.message, 140)}`));
+            }
+            if (wasCurrent && deletedOk) {
               latestResearch = null;
               messages.length = 0;
-              messages.push({ role: 'system', content: buildSystemPrompt(cfg) });
+              messages.push({ role: 'system', content: buildSystemPrompt(cfg, loadedSkills) });
               sessionFile = null;
               sessionTitle = 'default'; // don't carry the deleted title into the fresh default session
             }
-            console.log(dim(`Session deleted: ${f.title}${wasCurrent ? ' (it was the current session; started fresh)' : ''}`));
+            console.log(deletedOk ? dim(`Session deleted: ${f.title}${wasCurrent ? ' (it was the current session; started fresh)' : ''}`) : red(`Session file NOT deleted: ${f.title}`));
           }
         } else if (arg === 'ren' && /^\d+$/.test(parts[2] ?? '')) {
           const f = files[Number(parts[2]) - 1];
@@ -507,6 +539,8 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
           if (!cfg.skills.sources.includes(source)) cfg.skills.sources.push(source);
           const cfile = path.join(cfg.agent.workspaceRoot, 'sci-agent.config.json');
           persistSkillSources(cfile, cfg.skills.sources);
+          loadedSkills.push(sk);
+          refreshSystemPrompt();
           console.log(`${cyan('✓ Skill added')}: ${sk.name} ${dim(`(${source})`)}`);
         } catch (e) {
           console.log(red(`✕ ${source}: ${trunc(e.message, 140)}`));
@@ -557,8 +591,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
       } else if (input === '/clear') {
         latestResearch = null;
         messages.splice(1);
-        saveHistory();
-        console.log(dim('Chat cleared (history file was also reset).'));
+        console.log(saveHistory() ? dim('Chat cleared (history file was also reset).') : red('Chat cleared locally, but the history file could NOT be reset — see warning above.'));
       } else {
         // busy locks tasks that call the model so /exit (or EOF) waits for the answer;
         // menu commands above never set it and the top-of-handler guard has already

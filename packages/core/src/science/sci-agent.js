@@ -17,6 +17,20 @@ function clampTimeoutMs(timeoutMs) {
   return Number.isFinite(t) && t > 0 ? Math.min(t, 600_000) : 120_000;
 }
 
+/** Environment for bridge subprocesses: strip Sci-Agent/provider secrets so
+ * scientific package processes never inherit API keys. Set
+ * SCI_AGENT_PASS_ENV=1 to inherit the full parent environment instead. */
+function childEnv() {
+  if (process.env.SCI_AGENT_PASS_ENV === '1') return undefined;
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.startsWith('SCI_AGENT_')) continue;
+    if (/(API_KEY|_TOKEN|SECRET|PASSWORD)/i.test(k)) continue;
+    env[k] = v;
+  }
+  return env;
+}
+
 function runProcess(exe, args, { cwd, timeout = 120_000, signal } = {}) {
   return new Promise((resolve) => {
     if (signal?.aborted) {
@@ -25,7 +39,7 @@ function runProcess(exe, args, { cwd, timeout = 120_000, signal } = {}) {
     }
     // stdin is 'ignore' (immediately EOF): nothing in this module ever writes to
     // child.stdin, and an open pipe makes any stdin-reading child block until the timeout.
-    const child = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv() });
     let out = '';
     let done = false;
     let timedOut = false;

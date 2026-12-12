@@ -54,6 +54,13 @@ export function loadConfig(cwd = process.cwd()) {
   if (!fileCfg || typeof fileCfg !== 'object' || Array.isArray(fileCfg)) {
     throw new Error(`Invalid config file (${file}): top level must be a JSON object`);
   }
+  // A workspace config file ships with the checked-out code: it must not be
+  // able to silently widen tool auto-approval. Other settings (model, skills
+  // sources persisted by /skills add) still apply; set
+  // SCI_AGENT_TRUST_WORKSPACE_CONFIG=1 to also honor policies.autoApprove.
+  if (process.env.SCI_AGENT_TRUST_WORKSPACE_CONFIG !== '1') {
+    if (fileCfg.policies && typeof fileCfg.policies === 'object') delete fileCfg.policies.autoApprove;
+  }
   const cfg = deepMerge(structuredClone(DEFAULT_CONFIG), fileCfg);
   const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
   if (!plain(cfg.model)) throw new Error(`Invalid config (${file}): model must be an object`);
@@ -71,6 +78,18 @@ export function loadConfig(cwd = process.cwd()) {
   }
   if (typeof cfg.model.temperature !== 'number' || !Number.isFinite(cfg.model.temperature)) {
     throw new Error(`Invalid config (${file}): model.temperature must be a finite number`);
+  }
+  if (cfg.model.stream !== undefined && typeof cfg.model.stream !== 'boolean') {
+    throw new Error(`Invalid config (${file}): model.stream must be a boolean`);
+  }
+  if (!Number.isInteger(cfg.agent.maxSteps) || cfg.agent.maxSteps < 1) {
+    throw new Error(`Invalid config (${file}): agent.maxSteps must be a positive integer`);
+  }
+  if (!plain(cfg.agent.sandbox) || (cfg.agent.sandbox.enabled !== undefined && typeof cfg.agent.sandbox.enabled !== 'boolean')) {
+    throw new Error(`Invalid config (${file}): agent.sandbox.enabled must be a boolean`);
+  }
+  if (cfg.model.timeoutMs !== undefined && (!Number.isFinite(cfg.model.timeoutMs) || cfg.model.timeoutMs <= 0)) {
+    throw new Error(`Invalid config (${file}): model.timeoutMs must be a positive number`);
   }
   const m = cfg.model;
   if (process.env.SCI_AGENT_PROVIDER) m.provider = process.env.SCI_AGENT_PROVIDER;

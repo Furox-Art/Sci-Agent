@@ -65,6 +65,7 @@ export const python_eval = {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        clearTimeout(settleTimer);
         signal?.removeEventListener('abort', onAbort);
         try {
           child.stdin?.destroy();
@@ -73,9 +74,11 @@ export const python_eval = {
         } catch {}
         resolve(text);
       };
+      let settleTimer;
       const timer = setTimeout(() => {
         timedOut = true;
         killTree();
+        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 1000);
       }, timeout);
       const onAbort = () => {
         killTree();

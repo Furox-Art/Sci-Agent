@@ -62,6 +62,7 @@ export const run_command = {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        clearTimeout(settleTimer);
         signal?.removeEventListener('abort', onAbort);
         try {
           child.stdin?.destroy();
@@ -70,9 +71,13 @@ export const run_command = {
         } catch {}
         resolve(text);
       };
+      let settleTimer;
       const timer = setTimeout(() => {
         timedOut = true;
         killTree();
+        // If the tree kill fails and no close arrives, settle anyway so the
+        // REPL never wedges in busy state on a zombie promise.
+        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 1000);
       }, timeout);
       const onAbort = () => {
         aborted = true;

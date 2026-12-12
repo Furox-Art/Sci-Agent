@@ -71,7 +71,7 @@ export class LocalModels {
     await this.inspect(model);
     need(Number.isFinite(timeoutMs)&&timeoutMs>=1000&&timeoutMs<=3600000,'Local timeout must be 1–3600 seconds');
     const base=this.baseUrl;
-    const p=new OpenAICompatProvider({baseUrl:base,name:model,stream,fetchImpl:(url,opts)=>{
+    const p=new OpenAICompatProvider({baseUrl:base,name:model,stream,timeoutMs,fetchImpl:(url,opts)=>{
       need(url===base+'/chat/completions','Unexpected local inference endpoint');
       return this.#request(url,opts,timeoutMs);
     }});

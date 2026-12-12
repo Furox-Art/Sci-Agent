@@ -211,6 +211,7 @@ export const search_files = {
   },
   needsApproval: false,
   async execute({ pattern, path: p = '.', content = true }, { workspaceRoot }) {
+    if (typeof pattern !== 'string' || !pattern) throw new Error('search_files requires a non-empty string pattern');
     let re;
     try {
       re = new RegExp(pattern, 'i');

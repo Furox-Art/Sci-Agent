@@ -26,11 +26,11 @@ See [sci-agent on npm](https://www.npmjs.com/package/sci-agent). Runtime depende
 
 ## Releasing
 
-To publish a new version, update `package.json`, the workspace manifests (`packages/core/package.json`, `packages/cli/package.json`), the lockfile (`package-lock.json`) and the version mentions in this README to the same version, commit it, and create a GitHub release tagged `v<version>` (for example `v0.10.11`). A prerelease tag publishes with the npm `next` dist-tag; a regular release publishes as `latest`. The `publish-npm.yml` workflow verifies that the tag matches the package version, runs the test suite, builds the tarball and publishes it to npm with provenance via OIDC trusted publishing. No npm token is stored in the repository. Only a published GitHub Release triggers publication; already-published versions are detected using registry metadata. CI tests the checked-out source and installs the locally built tarball for its package smoke test, never downloading Sci-Agent from the npm registry.
+To publish a new version, update `package.json`, the workspace manifests (`packages/core/package.json`, `packages/cli/package.json`), the lockfile (`package-lock.json`) and the version mentions in this README to the same version, commit it, and create a GitHub release tagged `v<version>` (for example `v0.10.11`). The npm dist-tag follows the GitHub Release's prerelease flag, not the tag format: a prerelease-flagged release publishes as `next`, a regular release as `latest`. The `publish-npm.yml` workflow verifies that the tag matches the package version, runs the test suite, builds the tarball and publishes it to npm with provenance via OIDC trusted publishing. No npm token is stored in the repository. Only a published GitHub Release triggers publication; already-published versions are detected using registry metadata. CI tests the checked-out source and installs the locally built tarball for its package smoke test, never downloading Sci-Agent from the npm registry.
 
 ## Quick start
 
-Requires Node.js 20 or newer (Node 22+ recommended). Python 3.11+ is needed for optional scientific bridges and Lesson-gate. The optional Copilot SDK requires a compatible platform and Node 20.19+ or 22.12+.
+Requires Node.js 20 or newer (Node 22+ recommended). Python 3.11+ is needed for Lesson-gate; the optional scientific bridges run under whatever Python your installed bridge packages require. The optional Copilot SDK requires a compatible platform and Node 20.19+ or 22.12+.
 
 ```bash
 npm install -g sci-agent
@@ -52,7 +52,7 @@ For a scripted demonstration without a model account:
 SCI_AGENT_PROVIDER=mock sci-agent --prompt "List the project files"
 ```
 
-Optional setup scripts: `bash scripts/setup.sh` or `powershell -File scripts/setup.ps1`. Review installation commands and package provenance first.
+Optional setup scripts: `bash scripts/setup.sh` or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1` (add `-SkipPip` to skip the pip step). Review installation commands and package provenance first.
 
 ## Architecture
 
@@ -62,7 +62,7 @@ sci-agent/
 │   ├── core/        # Provider adapters, tools, approval policy, research state and agent loop
 │   └── cli/         # Terminal interface and local account/runtime selection
 ├── scripts/         # Strict test gate, CI sandbox setup, setup and package build scripts
-├── .github/         # CI workflows (test, CodeQL, publish) and Dependabot
+├── .github/         # CI workflows (test, CodeQL, publish, issue labeling) and Dependabot
 ├── examples/        # Sample CSV datasets
 ├── test/            # Automated Node.js regression tests
 └── docs/            # Assets and the public-release checklist
@@ -269,10 +269,11 @@ npm test
 | `/sessions del <number>` | Delete session |
 | `/sessions ren <number> <title>` | Rename session |
 | `/research` | Inspect the latest research state |
+| `/memory` | Search saved research records (default form) |
 | `/memory save [label]` | Persist the latest research record |
 | `/memory search [query]` | Search saved research records |
 | `/memory get <id>` | Retrieve a record by hash ID |
-| `/lesson stats`, `/lesson preflight`, `/lesson export` | Inspect Lesson-gate records |
+| `/lesson` (bare: stats), `/lesson stats`, `/lesson preflight`, `/lesson export` | Inspect Lesson-gate records |
 | `/sandbox` | Inspect local execution isolation |
 | `/save` | Export conversation as Markdown |
 | `/test` | Test the model connection |
@@ -291,7 +292,7 @@ Normal session history is stored in `.sci-agent-sessions/`. Connected account an
 
 ## Tool catalog
 
-The default registry contains **53 tools** (18 core and 35 plugin tools) in seven groups. Approval requirements below are defaults and can be changed through the policy configuration. Sub-agent calls still require approval for their risky operations.
+The default registry contains **53 tools** (18 core and 35 plugin tools) in seven groups. Approval requirements below are defaults and can be changed through the policy configuration (a workspace `sci-agent.config.json` cannot widen `policies.autoApprove`; set `SCI_AGENT_TRUST_WORKSPACE_CONFIG=1` to honor it). Sub-agent calls still require approval for their risky operations.
 
 | Tool | Approval | Purpose |
 |---|---|---|
@@ -499,7 +500,7 @@ npm audit --omit=dev --audit-level=high
 node -e "import('./packages/core/src/index.js').then(m => console.log(m.createRegistry({cfg:m.DEFAULT_CONFIG}).tools.length))"
 ```
 
-The strict test command and CI reject any skipped, failed, cancelled or TODO test. Missing dependencies or unavailable isolation cannot produce a passing test run. These are software checks, not comparative scientific-performance benchmarks.
+The strict test command and CI reject any skipped, failed, cancelled or TODO test and require 100% line coverage of every shipped source file. Missing dependencies or unavailable isolation cannot produce a passing test run. These are software checks, not comparative scientific-performance benchmarks.
 
 Planned work includes live model acceptance tests, comprehensive research orchestration, general Python experiment replay, broader sandbox support and comparative agent benchmarks.
 

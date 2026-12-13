@@ -1,6 +1,6 @@
 import readline from 'node:readline';
 import path from 'node:path';
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, lstatSync, renameSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, lstatSync, renameSync, openSync, readSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, createProvider, createRegistry, runAgentLoop, buildSystemPrompt, groupTools, fetchSkill, listPlugins, getPlugin, saveResearch, getResearch, searchResearch, lessonGate, sandboxEnabled, probeSandbox } from '../../core/src/index.js';
 import { buildSteering } from '../../core/src/eq/eq-layer.js';
@@ -91,24 +91,48 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   try {
     if(connection)throw new Error('Separate ephemeral connected-provider chat');
     assertNotSymlink(sessionsDir);
-    const sorted = readdirSync(sessionsDir)
+    // Rank sessions by updatedAt from a 4 KiB head sniff instead of parsing
+    // every file (with its full message history) at startup; only the
+    // winning candidate is parsed in full below. Files whose head carries
+    // no updatedAt fall back to a full parse for ranking.
+    const candidates = readdirSync(sessionsDir)
       .filter((f) => f.endsWith('.json'))
       .map((f) => {
+        const full = path.join(sessionsDir, f);
         try {
-          const d = JSON.parse(readFileSync(path.join(sessionsDir, f), 'utf8'));
-          return { f, updatedAt: String(d.updatedAt ?? ''), title: String(d.title ?? 'default'), messages: d.messages };
+          const fd = openSync(full, 'r');
+          try {
+            const buf = Buffer.alloc(4096);
+            const bytes = readSync(fd, buf, 0, buf.length, 0);
+            const head = buf.toString('utf8', 0, bytes);
+            const updatedAt = /"updatedAt"\s*:\s*"([^"]*)"/.exec(head)?.[1];
+            if (updatedAt !== undefined) return { f, updatedAt };
+          } finally {
+            closeSync(fd);
+          }
+          const d = JSON.parse(readFileSync(full, 'utf8'));
+          return { f, updatedAt: String(d.updatedAt ?? '') };
         } catch {
           return null;
         }
       })
       .filter(Boolean)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    if (sorted.length && Array.isArray(sorted[0].messages) && sorted[0].messages.length) {
-      sessionFile = path.join(sessionsDir, sorted[0].f);
-      sessionTitle = sorted[0].title;
-      messages.length = 0;
-      messages.push(...sorted[0].messages);
-      loadedMsgs = sorted[0].messages.length;
+    for (const candidate of candidates) {
+      let parsed;
+      try {
+        parsed = JSON.parse(readFileSync(path.join(sessionsDir, candidate.f), 'utf8'));
+      } catch {
+        continue;
+      }
+      if (Array.isArray(parsed.messages) && parsed.messages.length) {
+        sessionFile = path.join(sessionsDir, candidate.f);
+        sessionTitle = String(parsed.title ?? 'default');
+        messages.length = 0;
+        messages.push(...parsed.messages);
+        loadedMsgs = parsed.messages.length;
+      }
+      break;
     }
   } catch (e) {
     console.log(red(`⚠ session history could not be loaded: ${trunc(e.message, 140)}`));

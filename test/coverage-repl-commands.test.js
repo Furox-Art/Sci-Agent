@@ -189,7 +189,7 @@ test('a corrupt newest session file falls through to the next candidate', async 
   await fs.mkdir(sessDir);
   await fs.writeFile(
     path.join(sessDir, 'broken.json'),
-    '{"updatedAt":"2099-01-01T00:00:00.000Z","messages":[{"role":"user","content":"truncated"',
+    '{"id":"broken","title":"broken","updatedAt":"2099-01-01T00:00:00.000Z","message_count":1,"messages":[{"role":"user","content":"truncated"',
   );
   await fs.writeFile(path.join(sessDir, 'older.json'), JSON.stringify({
     id: 'older', title: 'older', updatedAt: '2026-01-01T00:00:00.000Z',

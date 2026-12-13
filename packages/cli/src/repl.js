@@ -145,13 +145,19 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
     if (messages[0]?.role === 'system') messages[0].content = content;
     else messages.unshift({ role: 'system', content });
   };
-  for (const source of cfg.skills?.sources ?? []) {
-    try {
-      loadedSkills.push(await fetchSkill(source));
-    } catch (e) {
-      console.log(red(`✕ skill ${source}: ${trunc(e.message, 140)}`));
-    }
-  }
+  // Fetch concurrently (order preserved): startup previously paid each
+  // source's latency serially (~1s for 9 sources).
+  const skillResults = await Promise.all(
+    (cfg.skills?.sources ?? []).map(async (source) => {
+      try {
+        return await fetchSkill(source);
+      } catch (e) {
+        console.log(red(`✕ skill ${source}: ${trunc(e.message, 140)}`));
+        return null;
+      }
+    }),
+  );
+  for (const skill of skillResults) if (skill) loadedSkills.push(skill);
   if (loadedSkills.length) refreshSystemPrompt();
   const saveHistory = () => {
     if(connection)return;

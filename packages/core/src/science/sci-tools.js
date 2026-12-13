@@ -78,7 +78,7 @@ export const python_eval = {
       const timer = setTimeout(() => {
         timedOut = true;
         killTree();
-        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 1000);
+        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 250);
       }, timeout);
       const onAbort = () => {
         killTree();

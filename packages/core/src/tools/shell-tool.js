@@ -77,7 +77,7 @@ export const run_command = {
         killTree();
         // If the tree kill fails and no close arrives, settle anyway so the
         // REPL never wedges in busy state on a zombie promise.
-        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 1000);
+        settleTimer = setTimeout(() => finish(`exit code: ?\n(timeout: ${timeout} ms)\n${out || '(no output)'}`), 250);
       }, timeout);
       const onAbort = () => {
         aborted = true;

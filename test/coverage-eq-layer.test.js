@@ -67,7 +67,7 @@ switch (mode) {
     factory = () => childFrom({ data: steer('Answer carefully.', { name: 'careful', register: 'formal' }) });
     break;
   case 'cached-failure': {
-    const scripts = [{ data: steer('Steer once.') }, { data: steer('Steer once.') }, { data: '' }, { data: '' }];
+    const scripts = [{ data: steer('Steer once.') }, { data: '' }, { data: '' }];
     factory = () => childFrom(scripts.shift());
     break;
   }

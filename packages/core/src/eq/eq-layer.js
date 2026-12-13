@@ -176,18 +176,23 @@ export async function buildSteering({ messages, workspaceRoot } = {}) {
   const inputJson = JSON.stringify(input);
   try {
     let t = transport;
+    let steering = null;
     if (t === undefined || (t === null && Date.now() >= transportRetryAt)) {
-      if ((await tryPortable(inputJson)) !== null) t = 'portable';
-      else if ((await tryCli(inputJson)) !== null) t = 'cli';
+      steering = await tryPortable(inputJson);
+      if (steering !== null) t = 'portable';
       else {
-        t = null;
-        transportRetryAt = Date.now() + 60_000;
-        warn('eq-layer not found/failed; steering layer disabled (retries in 60s).');
+        steering = await tryCli(inputJson);
+        if (steering !== null) t = 'cli';
+        else {
+          t = null;
+          transportRetryAt = Date.now() + 60_000;
+          warn('eq-layer not found/failed; steering layer disabled (retries in 60s).');
+        }
       }
       transport = t;
     }
     if (t === null) return null;
-    const steering = t === 'portable' ? await tryPortable(inputJson) : await tryCli(inputJson);
+    if (steering === null) steering = t === 'portable' ? await tryPortable(inputJson) : await tryCli(inputJson);
     if (!steering) return null; // cached route failed this turn; return null silently
     return { steering, source: t };
   } catch (e) {

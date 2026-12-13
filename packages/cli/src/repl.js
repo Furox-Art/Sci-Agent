@@ -88,36 +88,49 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   let sessionFile = null;
   let sessionTitle = 'default';
   let loadedMsgs = 0;
+  // Rank/list sessions from a 4 KiB head sniff (id/title/updatedAt/count
+  // live there for files this REPL writes) instead of parsing every file's
+  // full message history. Files without the head fields (older envelopes,
+  // renamed titles past the sniff window) fall back to a full parse.
+  const sessionHeads = () => {
+    const heads = [];
+    for (const f of readdirSync(sessionsDir).filter((name) => name.endsWith('.json'))) {
+      const full = path.join(sessionsDir, f);
+      try {
+        const fd = openSync(full, 'r');
+        let head = '';
+        try {
+          const buf = Buffer.alloc(4096);
+          const bytes = readSync(fd, buf, 0, buf.length, 0);
+          head = buf.toString('utf8', 0, bytes);
+        } finally {
+          closeSync(fd);
+        }
+        const updatedAt = /"updatedAt"\s*:\s*"([^"]*)"/.exec(head)?.[1];
+        const title = /"title"\s*:\s*"([^"]*)"/.exec(head)?.[1];
+        const messageCount = /"message_count"\s*:\s*(\d+)/.exec(head)?.[1];
+        if (updatedAt !== undefined && title !== undefined && messageCount !== undefined) {
+          heads.push({ f, path: full, title, updatedAt, messageCount: Number(messageCount) });
+          continue;
+        }
+        const d = JSON.parse(readFileSync(full, 'utf8'));
+        heads.push({
+          f,
+          path: full,
+          title: String(d.title ?? f),
+          updatedAt: String(d.updatedAt ?? ''),
+          messageCount: Array.isArray(d.messages) ? d.messages.length : 0,
+        });
+      } catch {
+        // Skip unreadable/corrupt entries, like the previous full scan.
+      }
+    }
+    return heads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  };
   try {
     if(connection)throw new Error('Separate ephemeral connected-provider chat');
     assertNotSymlink(sessionsDir);
-    // Rank sessions by updatedAt from a 4 KiB head sniff instead of parsing
-    // every file (with its full message history) at startup; only the
-    // winning candidate is parsed in full below. Files whose head carries
-    // no updatedAt fall back to a full parse for ranking.
-    const candidates = readdirSync(sessionsDir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => {
-        const full = path.join(sessionsDir, f);
-        try {
-          const fd = openSync(full, 'r');
-          try {
-            const buf = Buffer.alloc(4096);
-            const bytes = readSync(fd, buf, 0, buf.length, 0);
-            const head = buf.toString('utf8', 0, bytes);
-            const updatedAt = /"updatedAt"\s*:\s*"([^"]*)"/.exec(head)?.[1];
-            if (updatedAt !== undefined) return { f, updatedAt };
-          } finally {
-            closeSync(fd);
-          }
-          const d = JSON.parse(readFileSync(full, 'utf8'));
-          return { f, updatedAt: String(d.updatedAt ?? '') };
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const candidates = sessionHeads();
     for (const candidate of candidates) {
       let parsed;
       try {
@@ -167,13 +180,13 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
       if (sessionFile) {
         writeFileSafeSync(
           sessionFile,
-          JSON.stringify({ id: path.basename(sessionFile, '.json'), title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
+          JSON.stringify({ id: path.basename(sessionFile, '.json'), title: sessionTitle, updatedAt: new Date().toISOString(), message_count: messages.length, messages }),
         );
       } else {
         const fresh = path.join(sessionsDir, 'default.json');
         writeFileSafeSync(
           fresh,
-          JSON.stringify({ id: 'default', title: sessionTitle, updatedAt: new Date().toISOString(), messages }),
+          JSON.stringify({ id: 'default', title: sessionTitle, updatedAt: new Date().toISOString(), message_count: messages.length, messages }),
         );
         // Adopt the new file as the current session only after the write succeeded, so a
         // failed write can never leave the session pointing at a file that was not created.
@@ -187,23 +200,13 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
   };
   const listSessionFiles = () => {
     try {
-      return readdirSync(sessionsDir)
-        .filter((f) => f.endsWith('.json'))
-        .map((f) => {
-          try {
-            const d = JSON.parse(readFileSync(path.join(sessionsDir, f), 'utf8'));
-            return {
-              path: path.join(sessionsDir, f),
-              title: String(d.title ?? f),
-              date: String(d.updatedAt ?? '').slice(0, 16).replace('T', ' '),
-              messages: d.messages,
-            };
-          } catch {
-            return null;
-          }
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.date.localeCompare(a.date));
+      assertNotSymlink(sessionsDir);
+      return sessionHeads().map((h) => ({
+        path: h.path,
+        title: h.title,
+        date: h.updatedAt.slice(0, 16).replace('T', ' '),
+        messageCount: h.messageCount,
+      }));
     } catch {
       return [];
     }
@@ -520,7 +523,7 @@ export async function startRepl(argv = [], { chatgpt, connection = chatgpt } = {
         } else {
           console.log(bold('Sessions — /sessions <no> (switch) · /sessions del <no> (delete) · /sessions ren <no> <title>'));
           files.forEach((f, i) => {
-            const count = Array.isArray(f.messages) ? Math.max(0, f.messages.length - 1) : 0;
+            const count = Math.max(0, (f.messageCount ?? 0) - 1);
             console.log(`  ${i + 1}. ${f.title} ${dim(`${count} messages · ${f.date}`)}${f.path === sessionFile ? cyan(' ← current') : ''}`);
           });
         }

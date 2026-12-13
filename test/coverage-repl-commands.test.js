@@ -160,6 +160,50 @@ test('a loaded session without a leading system message gets one prepended when 
   assert.match(out, /^Bye\.$/m);
 });
 
+test('session ranking falls back to a full parse when updatedAt is beyond the head sniff', async (t) => {
+  const root = await tmpRoot(t, 'sciagent-cov-repl-head-');
+  await writeCfg(root, mockCfg());
+  const sessDir = path.join(root, '.sci-agent-sessions');
+  await fs.mkdir(sessDir);
+  await fs.writeFile(path.join(sessDir, 'older.json'), JSON.stringify({
+    id: 'older', title: 'older', updatedAt: '2026-01-01T00:00:00.000Z',
+    messages: [
+      { role: 'user', content: 'older one' },
+      { role: 'assistant', content: 'older two' },
+    ],
+  }));
+  const big = 'x'.repeat(5000);
+  await fs.writeFile(
+    path.join(sessDir, 'newer.json'),
+    `{"id":"newer","title":"newer","messages":[{"role":"user","content":"${big}"}],"updatedAt":"2099-01-01T00:00:00.000Z"}`,
+  );
+  const { status, out } = runRepl(root, '/exit\n', {});
+  assert.equal(status, 0);
+  assert.match(out, /Previous session loaded \(0 messages\)/);
+});
+
+test('a corrupt newest session file falls through to the next candidate', async (t) => {
+  const root = await tmpRoot(t, 'sciagent-cov-repl-corrupt-');
+  await writeCfg(root, mockCfg());
+  const sessDir = path.join(root, '.sci-agent-sessions');
+  await fs.mkdir(sessDir);
+  await fs.writeFile(
+    path.join(sessDir, 'broken.json'),
+    '{"updatedAt":"2099-01-01T00:00:00.000Z","messages":[{"role":"user","content":"truncated"',
+  );
+  await fs.writeFile(path.join(sessDir, 'older.json'), JSON.stringify({
+    id: 'older', title: 'older', updatedAt: '2026-01-01T00:00:00.000Z',
+    messages: [
+      { role: 'user', content: 'older one' },
+      { role: 'assistant', content: 'older two' },
+      { role: 'user', content: 'older three' },
+    ],
+  }));
+  const { status, out } = runRepl(root, '/exit\n', {});
+  assert.equal(status, 0);
+  assert.match(out, /Previous session loaded \(2 messages\)/);
+});
+
 test('--prompt runs a single turn and exits without entering the interactive loop', async (t) => {
   const root = await tmpRoot(t, 'sciagent-cov-repl-prompt-');
   await writeCfg(root, mockCfg());

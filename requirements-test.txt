@@ -5,7 +5,8 @@ pandas==3.1.1
 axiomize==1.15.0
 scientific-computing-system-2.0==5.5.1
 plan-auditor==2.6.5
-literature-evidence-mcp==0.5.1
+literature-evidence-mcp==0.5.4
 rank-bm25==0.2.2
+filelock==4.3.0
 eq-layer==0.2.5
 pypdf==7.2.0

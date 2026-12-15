@@ -27,7 +27,7 @@ jobs:
       - name: Install sandbox prerequisites
         run: bash scripts/ci-sandbox.sh
       - name: Install Python test dependencies
-        run: python -m pip install -r requirements-test.txt && python -m pip check
+        run: python -m pip install -r constraints.txt && python -m pip check
       - run: npm ci --no-audit --no-fund
       - run: npm test
         env:

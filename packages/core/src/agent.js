@@ -270,6 +270,14 @@ export async function runAgentLoop({ provider, registry, messages, onEvent = () 
     }
 
     if (!grounding && !lessonEnabled) publishText();
+    else if (grounding && !lessonEnabled) {
+      // Interim narration accompanying tool calls: publish it live only
+      // when it carries no detectable claims. Claim-bearing interim text
+      // stays buffered (and dropped), so ungrounded assertions never
+      // reach the user even mid-loop; the final-answer gate is unchanged.
+      const interim = res.content ?? textChunks.join('');
+      if (interim && !scanClaims(interim).length) publishText();
+    }
     // Malformed calls have missing/unknown names or invalid JSON. Do not execute them;
     // return a clean error observation to the model and continue.
     const isMalformed = (tc) => {

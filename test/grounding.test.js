@@ -109,3 +109,60 @@ test('evidence gate can be disabled with grounding:false', async () => {
   assert.equal(provider.calls.length, 1);
   assert.equal(events.some((e) => e.type === 'warning'), false);
 });
+
+test('grounded mode publishes claim-free interim text before tool calls', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-grounding-'));
+  const provider = new MockProvider([
+    { content: 'I will check the file now.', toolCalls: [{ name: 'write_file', arguments: { path: 'olcum.txt', content: '12.4' } }] },
+    { content: 'Verified with a tool.' },
+  ]);
+  const registry = new ToolRegistry({ workspaceRoot: root, approve: async () => true });
+  const events = [];
+  const res = await runAgentLoop({
+    provider,
+    registry,
+    messages: [
+      { role: 'system', content: 'test' },
+      { role: 'user', content: 'x' },
+    ],
+    onEvent: (e) => events.push(e),
+    maxSteps: 4,
+  });
+
+  assert.equal(res.done, true);
+  const texts = events
+    .filter((e) => e.type === 'text_delta' || e.type === 'text')
+    .map((e) => e.text)
+    .join('');
+  assert.ok(texts.includes('I will check the file now.'), texts);
+  assert.ok(texts.includes('Verified with a tool.'), texts);
+  assert.ok(texts.indexOf('I will check') < texts.indexOf('Verified'), texts);
+});
+
+test('grounded mode withholds claim-bearing interim text', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sciagent-grounding-'));
+  const provider = new MockProvider([
+    { content: 'The result was p = 0.01 for sure.', toolCalls: [{ name: 'write_file', arguments: { path: 'olcum.txt', content: '12.4' } }] },
+    { content: 'Verified with a tool.' },
+  ]);
+  const registry = new ToolRegistry({ workspaceRoot: root, approve: async () => true });
+  const events = [];
+  const res = await runAgentLoop({
+    provider,
+    registry,
+    messages: [
+      { role: 'system', content: 'test' },
+      { role: 'user', content: 'x' },
+    ],
+    onEvent: (e) => events.push(e),
+    maxSteps: 4,
+  });
+
+  assert.equal(res.done, true);
+  const texts = events
+    .filter((e) => e.type === 'text_delta' || e.type === 'text')
+    .map((e) => e.text)
+    .join('');
+  assert.ok(!texts.includes('p = 0.01'), texts);
+  assert.ok(texts.includes('Verified with a tool.'), texts);
+});
